@@ -154,6 +154,28 @@ test("Nano Banana 2.1 uses the native Gemini imageConfig with the full aspect se
   assert.deepEqual(body.generationConfig.imageConfig, { aspectRatio: "21:9", imageSize: "2K" });
 });
 
+test("Nano Banana 3 aligns with the Nano Banana 2.1 native Gemini profile", () => {
+  const profile = getModelProfile("gemini-nano-banana-3");
+  assert.equal(profile.provider, "gemini");
+  assert.equal(profile.label, "Nano Banana 3");
+
+  const aspects = optionValues(imageAspectOptionsForModel("gemini-nano-banana-3"));
+  assert.equal(aspects.length, 14);
+  assert.deepEqual(aspects, optionValues(imageAspectOptionsForModel("nano-banana-2.1")));
+
+  setTestSettings({ imageModel: "gemini-nano-banana-3" });
+  assert.deepEqual(optionValues(imageSizeOptionsForModel()), ["auto", "1K", "2K", "4K"]);
+
+  const request = buildImage("gemini-nano-banana-3", {
+    imageApiStyle: "gemini",
+    imageAspectRatio: "21:9",
+    imageSize: "2K",
+  });
+  assert.ok(request.endpoint.includes("/v1beta/models/gemini-nano-banana-3:generateContent"));
+  const body = JSON.parse(request.body);
+  assert.deepEqual(body.generationConfig.imageConfig, { aspectRatio: "21:9", imageSize: "2K" });
+});
+
 test("legacy Gemini 2.5 Flash image has no resolution tier and sends no imageSize", () => {
   assert.equal(isLegacyGeminiImageModel("gemini-2.5-flash-image"), true);
   setTestSettings({ imageModel: "gemini-2.5-flash-image" });

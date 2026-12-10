@@ -117,6 +117,15 @@ const MODEL_CATALOG = [
     description: "Gemini 图片模型，使用官方比例集与 1K/2K/4K 分辨率档位。",
   },
   {
+    id: "gemini-nano-banana-3",
+    label: "Nano Banana 3",
+    vendor: "Gemini",
+    type: "image",
+    provider: "gemini",
+    capabilities: ["文生图", "图生图", "参考图"],
+    description: "Gemini 图片模型，使用官方比例集与 1K/2K/4K 分辨率档位。",
+  },
+  {
     id: "grok-2-image",
     label: "Grok Image",
     vendor: "xAI",
@@ -2495,7 +2504,7 @@ function imageAspectOptionsForModel(modelId = state.settings.imageModel) {
   }
   if (supportsGeminiNativeImageConfig(modelId)) {
     const id = String(modelId || "").toLowerCase();
-    const ratios = /gemini-3\.1-flash-image|nano[-_.]?banana[-_.]?2/.test(id)
+    const ratios = /gemini-3\.1-flash-image|nano[-_.]?banana[-_.]?(?:2|3)/.test(id)
       ? ["1:1", "1:4", "1:8", "2:3", "3:2", "3:4", "4:1", "4:3", "4:5", "5:4", "8:1", "9:16", "16:9", "21:9"]
       : ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"];
     return ratios.map((value) => ({ value, label: value }));
@@ -4385,7 +4394,7 @@ function isGemini3ProImageModel(modelId) {
 
 function supportsGeminiNativeImageConfig(modelId) {
   const id = String(modelId || "").toLowerCase();
-  return /gemini-(?:2\.5|3(?:\.1)?)-.*image/.test(id) || /nano[-_.]?banana[-_.]?2(?:$|[-_.])/.test(id);
+  return /gemini-(?:2\.5|3(?:\.1)?)-.*image/.test(id) || /nano[-_.]?banana[-_.]?(?:2|3)(?:$|[-_.])/.test(id);
 }
 
 function geminiInlineImage(reference) {

@@ -136,6 +136,15 @@ test("Gemini 3 Pro image generation uses native ratio and image size", () => {
   assert.match(body.contents[0].parts[0].text, /测试提示词[\s\S]*质量：高质量精细渲染[\s\S]*输出尺寸：4K/);
 });
 
+test("Gemini Nano Banana 3 uses native ratio and image size", () => {
+  assert.equal(resolveGeminiImageRoute("gemini-nano-banana-3"), "native");
+  const request = build("gemini-nano-banana-3", { imageAspectRatio: "9:16", imageSize: "2K" });
+  const body = JSON.parse(request.body);
+
+  assert.equal(request.endpoint, "/v1beta/models/gemini-nano-banana-3:generateContent");
+  assert.deepEqual(body.generationConfig.imageConfig, { aspectRatio: "9:16", imageSize: "2K" });
+});
+
 test("modern Gemini native image models use their selected image size", () => {
   const request = build("gemini-3.1-flash-image-preview", {
     baseUrl: "https://api.bananarouter.com",
