@@ -164,7 +164,7 @@ test("Nano Banana 3 aligns with the Nano Banana 2.1 native Gemini profile", () =
   assert.deepEqual(aspects, optionValues(imageAspectOptionsForModel("nano-banana-2.1")));
 
   setTestSettings({ imageModel: "gemini-nano-banana-3" });
-  assert.deepEqual(optionValues(imageSizeOptionsForModel()), ["auto", "1K", "2K", "4K"]);
+  assert.deepEqual(optionValues(imageSizeOptionsForModel()), ["auto", "1K", "2K", "4K", "8K"]);
 
   const request = buildImage("gemini-nano-banana-3", {
     imageApiStyle: "gemini",

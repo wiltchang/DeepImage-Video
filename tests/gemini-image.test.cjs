@@ -229,3 +229,16 @@ test("modern Gemini image models expose size, quality, and style controls", () =
   assert.equal(body.quality, undefined);
   assert.equal(body.style, undefined);
 });
+
+test("Nano Banana 3 sends an explicit 8K imageSize natively", () => {
+  setTestSettings({
+    imageModel: "gemini-nano-banana-3",
+    imageApiStyle: "gemini",
+    imageSize: "8K",
+    imageQuality: "auto",
+    imageAspectRatio: "16:9",
+  });
+  assert.deepEqual(imageSizeOptionsForModel().map((item) => item.value), ["auto", "1K", "2K", "4K", "8K"]);
+  const body = JSON.parse(buildImageRequest("城市夜景", [], false).body);
+  assert.equal(body.generationConfig.imageConfig.imageSize, "8K");
+});

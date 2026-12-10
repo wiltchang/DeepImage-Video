@@ -2152,11 +2152,11 @@ function formatPixelSize(width, height) {
   return `${width}×${height}`;
 }
 
-// Image tiers: the tier is the LONG edge (1K=1024, 2K=2048, 4K=4096, 0.5K=512);
+// Image tiers: the tier is the LONG edge (1K=1024, 2K=2048, 4K=4096, 8K=8192, 0.5K=512);
 // the short edge follows the ratio, rounded to a multiple of 16.
 // 16:9 @ 2K -> 2048×1152.
 function imageTierPixelSize(tier, aspect) {
-  const longEdge = { "0.5k": 512, "1k": 1024, "2k": 2048, "4k": 4096 }[String(tier || "").toLowerCase()];
+  const longEdge = { "0.5k": 512, "1k": 1024, "2k": 2048, "4k": 4096, "8k": 8192 }[String(tier || "").toLowerCase()];
   const ratio = parseRatioPair(aspect);
   if (!longEdge || !ratio) return "";
   const long = Math.max(ratio.w, ratio.h);
@@ -2491,6 +2491,7 @@ function imageSizeOptionsForModel() {
       { value: "2K", label: "2K" },
       { value: "4K", label: "4K" },
     ];
+    if (/nano[-_.]?banana[-_.]?3/.test(id)) return [...automatic, ...sizes, { value: "8K", label: "8K" }];
     return /gemini-3\.1-flash-image/.test(id)
       ? [...automatic, { value: "0.5K", label: "0.5K" }, ...sizes]
       : [...automatic, ...sizes];
@@ -4412,7 +4413,11 @@ function geminiNativeImageSize() {
   if (isLegacyGeminiImageModel(modelId)) return "";
   if (/gemini-2\.0|gemini-3\.1-flash-lite-image/.test(modelId)) return "1K";
   const selected = String(state.settings.imageSize || "").toUpperCase();
-  const supported = /gemini-3\.1-flash-image/.test(modelId) ? ["0.5K", "1K", "2K", "4K"] : ["1K", "2K", "4K"];
+  const supported = /gemini-3\.1-flash-image/.test(modelId)
+    ? ["0.5K", "1K", "2K", "4K"]
+    : /nano[-_.]?banana[-_.]?3/.test(modelId)
+      ? ["1K", "2K", "4K", "8K"]
+      : ["1K", "2K", "4K"];
   if (supported.includes(selected)) return selected;
   const quality = String(state.settings.imageQuality || "auto").toLowerCase();
   if (quality === "high" || quality === "hd") return "4K";
