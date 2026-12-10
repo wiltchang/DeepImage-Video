@@ -4324,7 +4324,6 @@ function buildGeminiChatImageRequest(prompt, references, model) {
     });
   });
   const payload = {
-    max_tokens: 4096,
     model: settings.imageModel,
     messages: [{ role: "user", content }],
     stream: false,
