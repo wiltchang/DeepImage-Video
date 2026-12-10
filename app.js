@@ -4514,6 +4514,8 @@ function bananaBackgroundValue() {
 
 function bananaTaskValue() {
   const value = String(state.settings.bananaTask || "generate").toLowerCase();
+  // 当前渠道不支持 SVG_LAYERING，已存的 svg 回落为普通生成；渠道支持后去掉此行即可恢复。
+  if (value === "svg") return "generate";
   return BANANA_TASK_OPTIONS.some((option) => option.value === value) ? value : "generate";
 }
 
@@ -4526,7 +4528,9 @@ function bananaTaskOptions(referenceCount) {
   // Like gptImageBackgroundOptions: never disable the option that is already selected.
   const current = bananaTaskValue();
   return BANANA_TASK_OPTIONS.map((option) =>
-    option.value === "upscale" && referenceCount === 0 && current !== "upscale"
+    option.value === "svg"
+      ? { ...option, disabledReason: "当前渠道不支持分层 SVG" }
+      : option.value === "upscale" && referenceCount === 0 && current !== "upscale"
       ? { ...option, disabledReason: "放大需要先添加至少 1 张参考图" }
       : { ...option }
   );

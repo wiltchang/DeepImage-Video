@@ -4,7 +4,7 @@ const test = require("node:test");
 global.localStorage = { getItem() { return null; }, setItem() {} };
 global.document = { addEventListener() {} };
 
-const { buildImageRequest, extractImageUrls, setTestSettings, bananaTaskOptions } = require("../app.js");
+const { buildImageRequest, extractImageUrls, setTestSettings, bananaTaskOptions, bananaTaskValue } = require("../app.js");
 
 const B3 = "gemini-nano-banana-3";
 const REF = { name: "ref.png", mime: "image/png", dataUrl: "data:image/png;base64,iVBORw0KGgo=" };
@@ -47,9 +47,10 @@ test("banana-3 放大无参考图抛错", () => {
   assert.throws(() => build(B3, { bananaTask: "upscale" }, []), /参考图/);
 });
 
-test("banana-3 分层SVG 保留 aspectRatio", () => {
+test("banana-3 分层SVG 已存设置回落普通生成（无 task、保留 aspectRatio）", () => {
   const cfg = build(B3, { bananaTask: "svg" }).generationConfig.imageConfig;
-  assert.equal(cfg.task, "SVG_LAYERING");
+  assert.equal(bananaTaskValue(), "generate");
+  assert.equal(cfg.task, undefined);
   assert.ok(cfg.aspectRatio);
 });
 
@@ -66,6 +67,19 @@ test("非 banana-3 模型不残留 banana 字段", () => {
     assert.equal(gc.imageConfig?.task, undefined, model);
     assert.equal(gc.thinkingConfig, undefined, model);
   }
+});
+
+test("bananaTaskOptions 分层SVG 始终置灰", () => {
+  setTestSettings({ bananaTask: "generate" });
+  for (const n of [0, 1, 3]) {
+    const opts = bananaTaskOptions(n);
+    assert.equal(opts.find((o) => o.value === "svg").disabledReason, "当前渠道不支持分层 SVG");
+    assert.equal(opts.find((o) => o.value === "generate").disabledReason, undefined);
+  }
+  assert.equal(bananaTaskOptions(1).find((o) => o.value === "upscale").disabledReason, undefined);
+  setTestSettings({ bananaTask: "svg" });
+  assert.equal(bananaTaskOptions(1).find((o) => o.value === "svg").disabledReason, "当前渠道不支持分层 SVG");
+  setTestSettings({ bananaTask: "generate" });
 });
 
 test("bananaTaskOptions 置灰逻辑", () => {

@@ -47,6 +47,6 @@ test("r22 more-settings is collapsed by default with a hidden dot", () => {
 });
 
 test("r22 cache-bust bumped", () => {
-  assert.match(html, /\?v=20261210-r32/);
+  assert.match(html, /\?v=20261210-r33/);
   assert.doesNotMatch(html, /20261119-r21/);
 });
