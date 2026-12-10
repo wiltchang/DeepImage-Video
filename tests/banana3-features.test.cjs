@@ -4,7 +4,7 @@ const test = require("node:test");
 global.localStorage = { getItem() { return null; }, setItem() {} };
 global.document = { addEventListener() {} };
 
-const { buildImageRequest, extractImageUrls, setTestSettings, bananaTaskOptions, bananaTaskValue } = require("../app.js");
+const { buildImageRequest, extractImageUrls, setTestSettings, bananaTaskOptions, bananaTaskValue, bananaBackgroundOptions, bananaBackgroundValue } = require("../app.js");
 
 const B3 = "gemini-nano-banana-3";
 const REF = { name: "ref.png", mime: "image/png", dataUrl: "data:image/png;base64,iVBORw0KGgo=" };
@@ -27,10 +27,23 @@ function build(model, overrides = {}, references = []) {
   return JSON.parse(request.body);
 }
 
-test("banana-3 背景写入 imageConfig.background", () => {
-  assert.equal(build(B3, { bananaBackground: "transparent" }).generationConfig.imageConfig.background, "transparent");
-  assert.equal(build(B3, { bananaBackground: "opaque" }).generationConfig.imageConfig.background, "opaque");
-  assert.equal(build(B3, { bananaBackground: "auto" }).generationConfig.imageConfig.background, undefined);
+test("banana-3 背景已存设置回落 auto（请求不带 background）", () => {
+  for (const bg of ["transparent", "opaque", "auto"]) {
+    const body = build(B3, { bananaBackground: bg });
+    assert.equal(bananaBackgroundValue(), "auto", bg);
+    assert.equal(body.generationConfig.imageConfig.background, undefined, bg);
+  }
+});
+
+test("bananaBackgroundOptions 不透明/透明始终置灰", () => {
+  for (const bg of ["auto", "opaque", "transparent"]) {
+    setTestSettings({ bananaBackground: bg });
+    const opts = bananaBackgroundOptions();
+    assert.equal(opts.find((o) => o.value === "opaque").disabledReason, "当前渠道不支持背景设置", bg);
+    assert.equal(opts.find((o) => o.value === "transparent").disabledReason, "当前渠道不支持背景设置", bg);
+    assert.equal(opts.find((o) => o.value === "auto").disabledReason, undefined, bg);
+  }
+  setTestSettings({ bananaBackground: "auto" });
 });
 
 test("banana-3 放大：task=UPSCALE、无 aspectRatio、保留 imageSize 与参考图", () => {

@@ -2120,7 +2120,7 @@ function renderOutputOptions() {
     renderOptionGroup(els.imageBackgroundGroup, "imageBackground", gptImageBackgroundOptions(), gptImageBackgroundValue());
   }
   if (banana3Selected) {
-    renderOptionGroup(els.bananaBackgroundGroup, "bananaBackground", BANANA_BACKGROUND_OPTIONS, bananaBackgroundValue());
+    renderOptionGroup(els.bananaBackgroundGroup, "bananaBackground", bananaBackgroundOptions(), bananaBackgroundValue());
     renderOptionGroup(els.bananaTaskGroup, "bananaTask", bananaTaskOptions(draftMedia.imageReferences.length), bananaTaskValue());
     renderOptionGroup(els.bananaThinkingGroup, "bananaThinking", BANANA_THINKING_OPTIONS, bananaThinkingValue());
   }
@@ -4509,6 +4509,8 @@ function isNanoBanana3Model(modelId) {
 
 function bananaBackgroundValue() {
   const value = String(state.settings.bananaBackground || "auto").toLowerCase();
+  // 当前渠道不支持 imageConfig.background，已存的 opaque/transparent 回落为 auto；渠道支持后去掉此行即可恢复。
+  if (value === "opaque" || value === "transparent") return "auto";
   return BANANA_BACKGROUND_OPTIONS.some((option) => option.value === value) ? value : "auto";
 }
 
@@ -4522,6 +4524,12 @@ function bananaTaskValue() {
 function bananaThinkingValue() {
   const value = String(state.settings.bananaThinking || "medium").toLowerCase();
   return BANANA_THINKING_OPTIONS.some((option) => option.value === value) ? value : "medium";
+}
+
+function bananaBackgroundOptions() {
+  return BANANA_BACKGROUND_OPTIONS.map((option) =>
+    option.value === "auto" ? { ...option } : { ...option, disabledReason: "当前渠道不支持背景设置" }
+  );
 }
 
 function bananaTaskOptions(referenceCount) {
@@ -8210,6 +8218,7 @@ if (typeof module !== "undefined" && module.exports) {
     bananaTaskValue,
     bananaThinkingValue,
     bananaTaskOptions,
+    bananaBackgroundOptions,
     renderOptionGroup,
     renderTileGroup,
     durationTickIndexes,
