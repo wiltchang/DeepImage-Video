@@ -277,6 +277,24 @@ const GPT_IMAGE_BACKGROUND_OPTIONS = [
   { value: "transparent", label: "透明" },
 ];
 
+const BANANA_BACKGROUND_OPTIONS = [
+  { value: "auto", label: "自动" },
+  { value: "opaque", label: "不透明" },
+  { value: "transparent", label: "透明" },
+];
+
+const BANANA_TASK_OPTIONS = [
+  { value: "generate", label: "普通生成" },
+  { value: "upscale", label: "放大" },
+  { value: "svg", label: "分层SVG" },
+];
+
+const BANANA_THINKING_OPTIONS = [
+  { value: "minimal", label: "最低" },
+  { value: "medium", label: "中等" },
+  { value: "high", label: "最高" },
+];
+
 const GPT_IMAGE_FORMAT_OPTIONS = [
   { value: "png", label: "PNG" },
   { value: "jpeg", label: "JPEG" },
@@ -364,6 +382,9 @@ const DEFAULT_SETTINGS = {
   imageQuality: "medium",
   imageStyle: "auto",
   imageBackground: "auto",
+  bananaBackground: "auto",
+  bananaTask: "generate",
+  bananaThinking: "medium",
   imageOutputFormat: "png",
   imageWatermark: false,
   imageSequential: false,
@@ -489,6 +510,9 @@ function initElements() {
     "imageStyleGroup",
     "imageBackgroundGroup",
     "imageFormatGroup",
+    "bananaBackgroundGroup",
+    "bananaTaskGroup",
+    "bananaThinkingGroup",
     "imageWatermarkGroup",
     "imageSequentialGroup",
     "imageCountGroup",
@@ -2071,6 +2095,11 @@ function renderOutputOptions() {
   const imageFormatRow = els.imageFormatGroup?.closest(".setting-row");
   if (imageBackgroundRow) imageBackgroundRow.hidden = !gptImageSelected;
   if (imageFormatRow) imageFormatRow.hidden = !gptImageSelected;
+  const banana3Selected = isNanoBanana3Model(state.settings.imageModel);
+  [els.bananaBackgroundGroup, els.bananaTaskGroup, els.bananaThinkingGroup].forEach((group) => {
+    const row = group?.closest(".setting-row");
+    if (row) row.hidden = !banana3Selected;
+  });
   const imageWatermarkRow = els.imageWatermarkGroup?.closest(".setting-row");
   const imageSequentialRow = els.imageSequentialGroup?.closest(".setting-row");
   if (imageWatermarkRow) imageWatermarkRow.hidden = !seedreamSelected;
@@ -2089,6 +2118,11 @@ function renderOutputOptions() {
   renderOptionGroup(els.imageStyleGroup, "imageStyle", imageStyleOptionsForModel(), state.settings.imageStyle);
   if (els.imageBackgroundGroup) {
     renderOptionGroup(els.imageBackgroundGroup, "imageBackground", gptImageBackgroundOptions(), gptImageBackgroundValue());
+  }
+  if (banana3Selected) {
+    renderOptionGroup(els.bananaBackgroundGroup, "bananaBackground", BANANA_BACKGROUND_OPTIONS, bananaBackgroundValue());
+    renderOptionGroup(els.bananaTaskGroup, "bananaTask", bananaTaskOptions(draftMedia.imageReferences.length), bananaTaskValue());
+    renderOptionGroup(els.bananaThinkingGroup, "bananaThinking", BANANA_THINKING_OPTIONS, bananaThinkingValue());
   }
   if (els.imageFormatGroup) {
     renderOptionGroup(els.imageFormatGroup, "imageOutputFormat", gptImageFormatOptions(), gptImageOutputFormatValue());
@@ -2391,6 +2425,9 @@ function updateMoreSettingsIndicator() {
       [els.imageQualityGroup, () => state.settings.imageQuality, DEFAULT_SETTINGS.imageQuality],
       [els.imageBackgroundGroup, () => gptImageBackgroundValue(), "auto"],
       [els.imageFormatGroup, () => gptImageOutputFormatValue(), DEFAULT_SETTINGS.imageOutputFormat],
+      [els.bananaBackgroundGroup, () => bananaBackgroundValue(), "auto"],
+      [els.bananaTaskGroup, () => bananaTaskValue(), "generate"],
+      [els.bananaThinkingGroup, () => bananaThinkingValue(), "medium"],
       [els.imageStyleGroup, () => state.settings.imageStyle, DEFAULT_SETTINGS.imageStyle],
       [els.imageWatermarkGroup, () => !!state.settings.imageWatermark, DEFAULT_SETTINGS.imageWatermark],
       [els.imageSequentialGroup, () => !!state.settings.imageSequential, DEFAULT_SETTINGS.imageSequential],
@@ -4366,6 +4403,21 @@ function buildGeminiNativeImageRequest(prompt, references, model) {
     const imageSize = geminiNativeImageSize();
     if (imageSize) generationConfig.imageConfig.imageSize = imageSize;
   }
+  if (isNanoBanana3Model(modelId)) {
+    if (!generationConfig.imageConfig) generationConfig.imageConfig = {};
+    const bg = bananaBackgroundValue();
+    if (bg !== "auto") generationConfig.imageConfig.background = bg;
+    const task = bananaTaskValue();
+    if (task === "upscale") {
+      if (references.length === 0) throw new Error("放大模式需要先添加至少 1 张参考图作为源图");
+      generationConfig.imageConfig.task = "UPSCALE";
+      delete generationConfig.imageConfig.aspectRatio;
+    } else if (task === "svg") {
+      generationConfig.imageConfig.task = "SVG_LAYERING";
+    }
+    const level = bananaThinkingValue();
+    if (level !== "medium") generationConfig.thinkingConfig = { thinkingLevel: level.toUpperCase() };
+  }
   const payload = {
     contents: [{ role: "user", parts }],
     generationConfig,
@@ -4447,6 +4499,36 @@ function gptImageBackgroundOptions() {
     option.value === "transparent" && jpegChosen && current !== "transparent"
       ? { ...option, disabledReason: JPEG_TRANSPARENT_REASON }
       : option
+  );
+}
+
+function isNanoBanana3Model(modelId) {
+  const id = String(modelId || "").replace(/^models\//, "").toLowerCase();
+  return /nano[-_.]?banana[-_.]?3(?:$|[-_.])/.test(id);
+}
+
+function bananaBackgroundValue() {
+  const value = String(state.settings.bananaBackground || "auto").toLowerCase();
+  return BANANA_BACKGROUND_OPTIONS.some((option) => option.value === value) ? value : "auto";
+}
+
+function bananaTaskValue() {
+  const value = String(state.settings.bananaTask || "generate").toLowerCase();
+  return BANANA_TASK_OPTIONS.some((option) => option.value === value) ? value : "generate";
+}
+
+function bananaThinkingValue() {
+  const value = String(state.settings.bananaThinking || "medium").toLowerCase();
+  return BANANA_THINKING_OPTIONS.some((option) => option.value === value) ? value : "medium";
+}
+
+function bananaTaskOptions(referenceCount) {
+  // Like gptImageBackgroundOptions: never disable the option that is already selected.
+  const current = bananaTaskValue();
+  return BANANA_TASK_OPTIONS.map((option) =>
+    option.value === "upscale" && referenceCount === 0 && current !== "upscale"
+      ? { ...option, disabledReason: "放大需要先添加至少 1 张参考图" }
+      : { ...option }
   );
 }
 
@@ -6118,6 +6200,7 @@ function mediaExtension(mime, type) {
     "image/png": "png",
     "image/webp": "webp",
     "image/gif": "gif",
+    "image/svg+xml": "svg",
     "video/mp4": "mp4",
     "video/webm": "webm",
     "video/quicktime": "mov",
@@ -7062,6 +7145,11 @@ function extractImageUrls(data) {
       }
       if (text.startsWith("data:image/")) {
         pushUrl(text);
+        return;
+      }
+      // Layered-SVG results may come back as a raw SVG text part.
+      if (/^<svg/i.test(text) && /<\/svg>/i.test(text)) {
+        urls.push(`data:image/svg+xml;utf8,${encodeURIComponent(text)}`);
         return;
       }
       const dataUriMatches = text.match(/data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=\s]+/gi) || [];
@@ -8113,6 +8201,11 @@ if (typeof module !== "undefined" && module.exports) {
     imageSizeRatioMismatchHint,
     gptImageFormatOptions,
     gptImageBackgroundOptions,
+    isNanoBanana3Model,
+    bananaBackgroundValue,
+    bananaTaskValue,
+    bananaThinkingValue,
+    bananaTaskOptions,
     renderOptionGroup,
     renderTileGroup,
     durationTickIndexes,
