@@ -171,6 +171,33 @@ const MODEL_CATALOG = [
     description: "Seedance 2.5，支持 480p/720p/1080p 与 4-30 秒时长。",
   },
   {
+    id: "doubao-seedance-2-6-261215",
+    label: "Seedance 2.6",
+    vendor: "Doubao",
+    type: "video",
+    provider: "seedance",
+    capabilities: ["文生视频", "图生视频", "首尾帧", "参考视频", "音频"],
+    description: "Seedance 2.6，支持 720p/1080p/4k 与 4-30 秒时长。",
+  },
+  {
+    id: "doubao-seedance-2-6-flash-261215",
+    label: "Seedance 2.6 Flash",
+    vendor: "Doubao",
+    type: "video",
+    provider: "seedance",
+    capabilities: ["文生视频", "图生视频", "首尾帧", "参考视频", "音频"],
+    description: "Seedance 2.6 Flash，支持 720p/1080p 与 4-30 秒时长。",
+  },
+  {
+    id: "doubao-seedance-2-5-flash-261115",
+    label: "Seedance 2.5 Flash",
+    vendor: "Doubao",
+    type: "video",
+    provider: "seedance",
+    capabilities: ["文生视频", "图生视频", "首尾帧", "参考视频", "音频"],
+    description: "Seedance 2.5 Flash，支持 480p/720p 与 4-30 秒时长。",
+  },
+  {
     id: "seedance-1.0-pro",
     label: "SeedDance Pro",
     vendor: "Doubao",
@@ -1747,8 +1774,9 @@ function bindEvents() {
 
     const addMediaButton = event.target.closest("[data-add-media]");
     if (addMediaButton) {
-      if (addMediaButton.dataset.addMedia === "video" && isMuseVideoV2Model(state.settings.videoModel)) {
-        if (state.settings.museV2FirstLastFrame) {
+      const modelId = state.settings.videoModel;
+      if (addMediaButton.dataset.addMedia === "video" && (isMuseVideoV2Model(modelId) || isSeedanceNewModel(modelId))) {
+        if (isMuseVideoV2Model(modelId) && state.settings.museV2FirstLastFrame) {
           (draftMedia.firstFrame ? els.uploadLastFrameButton : els.uploadFirstFrameButton).click();
         } else if (draftMedia.videoImages.length < videoReferenceImageLimit()) els.uploadImageRefButton.click();
         else if (draftMedia.videoReferences.length < videoReferenceVideoLimit()) els.uploadVideoRefButton.click();
@@ -2101,6 +2129,7 @@ const GROK_IMAGE_EDIT_MAX_SOURCES = 5;
 const SEEDANCE20_MAX_REFERENCE_IMAGES = 9;
 const SEEDANCE20_MAX_REFERENCE_VIDEOS = 3;
 const SEEDANCE25_MAX_REFERENCE_VIDEOS = 10;
+const SEEDANCE_NEW_MAX_AUDIOS = 10;
 
 // r27: image count ceiling per model (gpt-image family / grok image 10, dall-e-3 fixed 1, others 4).
 function imageCountLimit(modelId = state.settings.imageModel) {
@@ -2657,6 +2686,8 @@ function imageQualityOptionsForModel() {
 
 function videoResolutionOptionsForModel() {
   const modelId = state.settings.videoModel;
+  const resolutions = seedanceNewResolutions(modelId);
+  if (resolutions) return VIDEO_RESOLUTION_OPTIONS.filter(({ value }) => resolutions.includes(value));
   if (isMuseVideoV2Model(modelId)) return VIDEO_RESOLUTION_OPTIONS.filter(({ value }) => ["720p", "1080p"].includes(value));
   if (isKlingModel(modelId)) {
     return VIDEO_RESOLUTION_OPTIONS.filter((option) => ["720p", "1080p", "4k"].includes(option.value));
@@ -2704,10 +2735,10 @@ function videoAspectOptionsForModel() {
   if (usesDeepRouterVeoCompatibility(modelId)) {
     return ["1920x1080", "1080x1920"].map((value) => ({ value, label: value }));
   }
-  if (isSeedance25Model(modelId) && hasSeedance25FrameInputs()) {
+  if (usesSeedance25Content(modelId) && hasSeedance25FrameInputs()) {
     return [{ value: "adaptive", label: "自适应" }];
   }
-  if (isSeedance2Model(modelId) || isSeedance25Model(modelId)) {
+  if (isSeedance2Model(modelId) || usesSeedance25Content(modelId)) {
     return ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"]
       .map((value) => ({ value, label: value === "adaptive" ? "自适应" : value }));
   }
@@ -2756,7 +2787,7 @@ function videoDurationOptionsForModel() {
     const durations = isVeo2Model(modelId) ? [5, 6, 7, 8] : [4, 6, 8];
     return durations.map((seconds) => ({ value: String(seconds), label: `${seconds}s` }));
   }
-  if (isSeedance25Model(modelId)) {
+  if (usesSeedance25Content(modelId)) {
     const options = Array.from({ length: 27 }, (_, index) => {
       const seconds = String(index + 4);
       return { value: seconds, label: `${seconds}s` };
@@ -2825,12 +2856,14 @@ function videoMediaBlockedReason(kind, modelId = state.settings.videoModel) {
 }
 
 function videoReferenceImageLimit(modelId = state.settings.videoModel) {
+  if (isSeedanceNewModel(modelId)) return 30;
   if (isMuseVideoV2Model(modelId)) return 20;
   if (isMuseVideoModel(modelId)) return MUSE_VIDEO_MAX_REFERENCE_IMAGES;
   return 6;
 }
 
 function videoReferenceVideoLimit(modelId = state.settings.videoModel) {
+  if (isSeedanceNewModel(modelId)) return 10;
   return isMuseVideoV2Model(modelId) ? 5 : 3;
 }
 
@@ -2859,7 +2892,34 @@ function isSeedance2Model(modelId) {
 }
 
 function isSeedance25Model(modelId) {
-  return /seedance.*2[-_.]?5/i.test(String(modelId || ""));
+  return !isSeedanceNewModel(modelId) && /seedance.*2[-_.]?5/i.test(String(modelId || ""));
+}
+
+function isSeedance26Model(modelId) {
+  return /seedance[-_. ]?2[-_.]?6(?=$|[-_. ])/i.test(modelId);
+}
+
+function isSeedance26FlashModel(modelId) {
+  return /seedance[-_. ]?2[-_.]?6[-_. ]flash(?:$|[-_. ])/i.test(modelId);
+}
+
+function isSeedance25FlashModel(modelId) {
+  return /seedance[-_. ]?2[-_.]?5[-_. ]flash(?:$|[-_. ])/i.test(modelId);
+}
+
+function isSeedanceNewModel(modelId) {
+  return isSeedance26Model(modelId) || isSeedance25FlashModel(modelId);
+}
+
+function usesSeedance25Content(modelId) {
+  return isSeedanceNewModel(modelId) || isSeedance25Model(modelId);
+}
+
+function seedanceNewResolutions(modelId) {
+  if (isSeedance25FlashModel(modelId)) return ["480p", "720p"];
+  if (isSeedance26FlashModel(modelId)) return ["720p", "1080p"];
+  if (isSeedance26Model(modelId)) return ["720p", "1080p", "4k"];
+  return null;
 }
 
 function isSeedance2FastModel(modelId) {
@@ -3006,8 +3066,8 @@ function effectiveVideoAspectRatio(modelId = state.settings.videoModel) {
     if (["1920x1080", "1080x1920"].includes(ratio)) return ratio;
     return ratio === "9:16" ? "1080x1920" : "1920x1080";
   }
-  if (isSeedance25Model(modelId) && hasSeedance25MediaInputs()) return "adaptive";
-  if (isSeedance2Model(modelId) || isSeedance25Model(modelId)) {
+  if (usesSeedance25Content(modelId) && hasSeedance25MediaInputs()) return "adaptive";
+  if (isSeedance2Model(modelId) || usesSeedance25Content(modelId)) {
     return ["adaptive", "21:9", "16:9", "4:3", "1:1", "3:4", "9:16"].includes(ratio) ? ratio : "16:9";
   }
   if (isSeedanceModel(modelId)) {
@@ -3023,6 +3083,8 @@ function effectiveVideoAspectRatio(modelId = state.settings.videoModel) {
 
 function effectiveVideoResolution(modelId = state.settings.videoModel) {
   const resolution = state.settings.videoResolution;
+  const resolutions = seedanceNewResolutions(modelId);
+  if (resolutions) return resolutions.includes(resolution) ? resolution : "720p";
   if (isMuseVideoV2Model(modelId)) return resolution === "1080p" ? resolution : "720p";
   if (isMuseVideoModel(modelId)) return "720p";
   if (isKlingModel(modelId)) return ["720p", "1080p", "4k"].includes(resolution) ? resolution : "720p";
@@ -3042,7 +3104,7 @@ function effectiveVideoResolution(modelId = state.settings.videoModel) {
 
 function normalizeSeedDanceDuration(value, modelId = state.settings.videoModel) {
   const duration = Number(value);
-  const seedance25 = isSeedance25Model(modelId);
+  const seedance25 = usesSeedance25Content(modelId);
   if ((isSeedance2Model(modelId) || seedance25) && duration === -1) return -1;
   const fallback = seedance25 ? 4 : isSeedance2Model(modelId) ? 5 : 4;
   const minimum = seedance25 || isSeedance2Model(modelId) ? 4 : 1;
@@ -3063,7 +3125,7 @@ function effectiveVideoDuration(modelId = state.settings.videoModel) {
   if (isMuseVideoModel(modelId)) return normalizeMuseDuration(state.settings.videoDuration, modelId);
   if (isKlingModel(modelId)) return normalizeKlingDuration(state.settings.videoDuration);
   if (profile?.provider === "seedance") {
-    if (isSeedance25Model(modelId) && draftMedia.videoReferences.length) return -1;
+    if (usesSeedance25Content(modelId) && draftMedia.videoReferences.length) return -1;
     return normalizeSeedDanceDuration(state.settings.videoDuration, modelId);
   }
   if (isSoraVideoModel(modelId)) return normalizeSora2Duration(state.settings.videoDuration, modelId);
@@ -5081,7 +5143,7 @@ function buildSeedDanceVideoRequest(prompt, profile) {
   const settings = state.settings;
   const modelId = settings.videoModel;
   assertSeedanceMaterialLimits(modelId);
-  const seedance25 = isSeedance25Model(modelId);
+  const seedance25 = usesSeedance25Content(modelId);
   const duration = effectiveVideoDuration(modelId);
   const automaticDuration = duration === -1;
   const ratio = effectiveVideoAspectRatio(modelId);
@@ -5170,9 +5232,20 @@ function hasSeedance25FrameInputs() {
 }
 
 // r27: official per-request material ceilings (throws a readable error at build time).
-function assertSeedanceMaterialLimits(modelId) {
-  const images = draftMedia.videoImages.length;
-  const videos = draftMedia.videoReferences.length;
+function assertSeedanceMaterialLimits(modelId, kind, incoming = 0) {
+  const images = draftMedia.videoImages.length + (kind === "image-reference" ? incoming : 0);
+  const videos = draftMedia.videoReferences.length + (kind === "video-reference" ? incoming : 0);
+  if (isSeedanceNewModel(modelId)) {
+    const audios = draftAudios().length + (kind === "audio" ? incoming : 0);
+    for (const [label, count, limit, unit] of [
+      ["参考图", images, videoReferenceImageLimit(modelId), "张"],
+      ["参考视频", videos, videoReferenceVideoLimit(modelId), "个"],
+      ["参考音频", audios, SEEDANCE_NEW_MAX_AUDIOS, "个"],
+    ]) {
+      if (count > limit) throw new Error(`${label}最多 ${limit} ${unit}，当前 ${count} ${unit}，请删减后再试`);
+    }
+    return;
+  }
   if (isSeedance25Model(modelId)) {
     if (videos > SEEDANCE25_MAX_REFERENCE_VIDEOS) {
       throw new Error(`Seedance 2.5 参考视频最多 ${SEEDANCE25_MAX_REFERENCE_VIDEOS} 个，当前 ${videos} 个，请删减后再试`);
@@ -5198,11 +5271,15 @@ function hasSeedance25MediaInputs() {
 }
 
 function buildSeedance20Content(prompt) {
+  const newModel = isSeedanceNewModel(state.settings.videoModel);
   const content = [{ type: "text", text: prompt }];
   const addImage = (item, role) => {
     if (item?.dataUrl) content.push({ type: "image_url", image_url: { url: item.dataUrl }, role });
   };
   if (draftMedia.firstFrame || draftMedia.lastFrame) {
+    if (newModel && (draftMedia.videoImages.length || draftMedia.videoReferences.length || draftAudios().length)) {
+      throw new Error("首尾帧不能与参考图、参考视频或参考音频混用，请先移除首尾帧或全部参考素材");
+    }
     addImage(draftMedia.firstFrame, "first_frame");
     addImage(draftMedia.lastFrame, "last_frame");
     return content;
@@ -5211,9 +5288,9 @@ function buildSeedance20Content(prompt) {
   draftMedia.videoReferences.forEach((item) => {
     if (item?.dataUrl) content.push({ type: "video_url", video_url: { url: item.dataUrl }, role: "reference_video" });
   });
-  const audio = draftAudios()[0];
-  if (audio) {
-    if (!draftMedia.videoImages.length && !draftMedia.videoReferences.length) {
+  const audios = draftAudios();
+  for (const audio of newModel ? audios : audios.slice(0, 1)) {
+    if (!newModel && !draftMedia.videoImages.length && !draftMedia.videoReferences.length) {
       throw new Error("Seedance 2.0 音频参考需要同时上传参考图片或参考视频");
     }
     content.push({
@@ -6467,7 +6544,11 @@ async function handleReferenceFiles(event, kind) {
   if (!files.length) return;
   if (blockedVideoUpload(kind)) return;
   const isV2 = state.settings.visualMode === "video" && isMuseVideoV2Model(state.settings.videoModel);
+  const modelId = state.settings.videoModel;
+  const newSeedance = state.settings.visualMode === "video" && isSeedanceNewModel(modelId);
+  const keepBatch = isV2 || newSeedance;
   try {
+    if (newSeedance) assertSeedanceMaterialLimits(modelId, kind, files.length);
     if (isV2) validateMuseV2Upload(kind, files);
     const items = await Promise.all(files.map((file) => readMediaFile(file)));
     if (kind === "video-reference" || kind === "audio") {
@@ -6477,9 +6558,13 @@ async function handleReferenceFiles(event, kind) {
       });
       if (isV2) await Promise.all(probes);
     }
-    if (isV2 !== (state.settings.visualMode === "video" && isMuseVideoV2Model(state.settings.videoModel))) {
+    const currentModel = state.settings.videoModel;
+    if (isV2 !== (state.settings.visualMode === "video" && isMuseVideoV2Model(currentModel))
+        || newSeedance !== (state.settings.visualMode === "video" && isSeedanceNewModel(currentModel))
+        || (newSeedance && modelId !== currentModel)) {
       throw new Error("视频模型已切换，请重新上传素材");
     }
+    if (newSeedance) assertSeedanceMaterialLimits(modelId, kind, items.length);
     if (isV2) {
       if (blockedVideoUpload(kind)) return;
       validateMuseV2Upload(kind, items);
@@ -6499,7 +6584,7 @@ async function handleReferenceFiles(event, kind) {
           draftMedia.videoImages = uniqueMedia([...draftMedia.videoImages, ...items]).slice(0, limit);
         } else {
           const images = [...draftMedia.videoImages, ...items];
-          draftMedia.videoImages = isV2 ? images : uniqueMedia(images).slice(0, videoReferenceImageLimit());
+          draftMedia.videoImages = keepBatch ? images : uniqueMedia(images).slice(0, videoReferenceImageLimit());
         }
       } else {
         draftMedia.imageReferences = uniqueMedia([...draftMedia.imageReferences, ...items]).slice(0, 9);
@@ -6507,7 +6592,7 @@ async function handleReferenceFiles(event, kind) {
       }
     } else if (kind === "video-reference") {
       const videos = [...draftMedia.videoReferences, ...items];
-      draftMedia.videoReferences = isV2 ? videos : uniqueMedia(videos).slice(0, videoReferenceVideoLimit());
+      draftMedia.videoReferences = keepBatch ? videos : uniqueMedia(videos).slice(0, videoReferenceVideoLimit());
       state.settings.visualMode = "video";
     } else if (kind === "first-frame") {
       if (isDocumentedVeo31Model(state.settings.videoModel)) draftMedia.videoImages = [];
@@ -6517,7 +6602,7 @@ async function handleReferenceFiles(event, kind) {
       draftMedia.lastFrame = items[0];
       state.settings.visualMode = "video";
     } else if (kind === "audio") {
-      draftMedia.audios = isV2 ? [...draftAudios(), ...items] : [items[0]];
+      draftMedia.audios = keepBatch ? [...draftAudios(), ...items] : [items[0]];
       draftMedia.audio = draftMedia.audios[0];
       state.settings.visualMode = "video";
     }
@@ -6634,9 +6719,13 @@ function renderDraftMediaTray() {
   }
   const isV2 = isVideoMode && isMuseVideoV2Model(state.settings.videoModel);
   const frames = isV2 && state.settings.museV2FirstLastFrame;
-  const limit = frames ? 2 : isV2 ? 30 : isVideoMode ? 15 : 9;
+  const newSeedance = isVideoMode && isSeedanceNewModel(state.settings.videoModel);
+  const limit = newSeedance ? videoReferenceImageLimit() + videoReferenceVideoLimit() + SEEDANCE_NEW_MAX_AUDIOS
+    : frames ? 2 : isV2 ? 30 : isVideoMode ? 15 : 9;
   if (els.referencePanel) els.referencePanel.hidden = false;
-  if (els.referenceCount) els.referenceCount.textContent = isV2
+  if (els.referenceCount) els.referenceCount.textContent = newSeedance
+    ? `图 ${draftMedia.videoImages.length}/30 · 视频 ${draftMedia.videoReferences.length}/10 · 音频 ${draftAudios().length}/10`
+    : isV2
     ? frames ? `图 ${[draftMedia.firstFrame, draftMedia.lastFrame].filter(Boolean).length}/2`
       : `图 ${draftMedia.videoImages.length}/20 · 视频 ${draftMedia.videoReferences.length}/5 · 音频 ${draftAudios().length}/5`
     : `${items.length} / ${limit} · 最多 ${limit} 个`;
@@ -8415,6 +8504,10 @@ if (typeof module !== "undefined" && module.exports) {
     isSeedance2FastModel,
     isSeedance2Model,
     isSeedance25Model,
+    isSeedance26Model,
+    isSeedance26FlashModel,
+    isSeedance25FlashModel,
+    isSeedanceNewModel,
     isSeedance20UnifiedModel,
     MODEL_CATALOG,
     getModelProfile,
