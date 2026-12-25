@@ -5884,22 +5884,24 @@ function resumeImagePolling() {
   }
 }
 
+function visualTasksNewestFirst(sessionId) {
+  return state.visualTasks
+    .filter((task) => task.sessionId === sessionId)
+    .sort((left, right) => (right.createdAt || 0) - (left.createdAt || 0));
+}
+
 function renderImages() {
   const visualMode = state.settings.visualMode;
-  const tasks = state.visualTasks
-    .filter((task) => task.sessionId === activeVisualSessionId)
-    .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const tasks = visualTasksNewestFirst(activeVisualSessionId);
   const previousSessionId = els.imageGrid.dataset.sessionId || "";
   const previousTaskIds = new Set(
     Array.from(els.imageGrid.children, (node) => node.dataset.taskId).filter(Boolean)
   );
-  const distanceFromBottom = els.visualCanvas.scrollHeight
-    - els.visualCanvas.scrollTop
-    - els.visualCanvas.clientHeight;
   const sessionChanged = previousSessionId !== String(activeVisualSessionId || "");
   const hasNewTask = tasks.some((task) => !previousTaskIds.has(String(task.id)));
-  const shouldFollowNewTask = !sessionChanged && hasNewTask && distanceFromBottom < 96;
   const previousScrollTop = els.visualCanvas.scrollTop;
+  const shouldFollowNewTask = hasNewTask && previousScrollTop < 96;
+  const previousHeight = hasNewTask ? els.visualCanvas.scrollHeight : 0;
 
   if (els.queueWaitingCount) {
     els.queueWaitingCount.textContent = String(tasks.filter((task) => task.status === "submitted").length);
@@ -5919,18 +5921,12 @@ function renderImages() {
   reconcileVisualTaskNodes(els.imageGrid, tasks, renderVisualTask);
   renderQueuePanel(tasks);
   els.imageGrid.dataset.sessionId = String(activeVisualSessionId || "");
-  requestAnimationFrame(() => {
-    if (sessionChanged) {
-      els.visualCanvas.scrollTop = 0;
-      return;
-    }
-    if (shouldFollowNewTask) {
-      els.visualCanvas.scrollTop = els.visualCanvas.scrollHeight;
-      return;
-    }
-    const maximumScrollTop = Math.max(0, els.visualCanvas.scrollHeight - els.visualCanvas.clientHeight);
-    els.visualCanvas.scrollTop = Math.min(previousScrollTop, maximumScrollTop);
-  });
+  if (sessionChanged || shouldFollowNewTask) {
+    els.visualCanvas.scrollTop = 0;
+  } else if (hasNewTask) {
+    const addedHeight = Math.max(0, els.visualCanvas.scrollHeight - previousHeight);
+    els.visualCanvas.scrollTop = previousScrollTop + addedHeight;
+  }
 }
 
 function reconcileVisualTaskNodes(container, tasks, renderer) {
@@ -6240,11 +6236,11 @@ function locateVisualTask(taskId) {
     node = renderVisualTask(task);
     node.dataset.taskId = String(task.id);
     node.dataset.renderSignature = visualTaskRenderSignature(task);
-    const later = state.visualTasks
-      .filter((item) => item.sessionId === task.sessionId && (item.createdAt || 0) > (task.createdAt || 0))
+    const ordered = visualTasksNewestFirst(task.sessionId);
+    const nextNode = ordered.slice(ordered.indexOf(task) + 1)
       .map((item) => findNodeById(els.imageGrid, item.id))
-      .filter(Boolean);
-    els.imageGrid.insertBefore(node, later.length ? later[later.length - 1] : null);
+      .find(Boolean);
+    els.imageGrid.insertBefore(node, nextNode || null);
     if (els.imageEmpty) els.imageEmpty.hidden = true;
   }
   const reveal = () => {
@@ -6256,7 +6252,6 @@ function locateVisualTask(taskId) {
       if (preview && typeof preview.scrollIntoView === "function") preview.scrollIntoView({ behavior: "smooth", block: "start" });
     }
   };
-  // renderImages resets scroll on session change in a rAF; reveal after it.
   if (switched && typeof requestAnimationFrame === "function") requestAnimationFrame(reveal);
   else reveal();
   return node;
