@@ -321,6 +321,14 @@ const SEEDREAM_SIZE_OPTIONS = [
 const MUSE_VIDEO_ASPECT_OPTIONS = ["16:9", "9:16", "1:1", "4:3", "3:4"];
 const MUSE_VIDEO_MAX_SECONDS = 10;
 const MUSE_VIDEO_MAX_REFERENCE_IMAGES = 4;
+const MUSE_V2_ASPECTS = [...MUSE_VIDEO_ASPECT_OPTIONS, "21:9"];
+const MUSE_V2_OPTIONS = {
+  museV2FirstLastFrame: { false: "普通参考", true: "首尾帧" },
+  museV2VideoMode: { auto: "自动", edit: "编辑", extend: "续拍" },
+  museV2Style: { custom: "自定义", tiktok_commerce: "TikTok带货", douyin_commerce: "抖音带货", motion_comic: "动态漫", live_action_drama: "真人短剧" },
+  museV2UsePreset: { true: "开启", false: "关闭（简易指令）" },
+};
+const MUSE_V2_KEYS = [...Object.keys(MUSE_V2_OPTIONS), "museV2Extra"];
 const MUSE_CAMERA_MOTION_OPTIONS = [
   { value: "", label: "不指定" },
   { value: "zoom_in", label: "推进" },
@@ -399,6 +407,11 @@ const DEFAULT_SETTINGS = {
   videoStyle: "cinematic",
   videoAudio: true,
   videoCameraMotion: "",
+  museV2FirstLastFrame: false,
+  museV2VideoMode: "auto",
+  museV2Style: "custom",
+  museV2Extra: "",
+  museV2UsePreset: true,
   videoApiStyle: "auto",
   videoEndpoint: "/v1/video/generations",
   videoStatusEndpoint: "/v1/video/generations/{id}",
@@ -523,6 +536,11 @@ function initElements() {
     "videoDurationGroup",
     "videoCountGroup",
     "videoStyleGroup",
+    "museV2FirstLastFrameGroup",
+    "museV2VideoModeGroup",
+    "museV2StyleGroup",
+    "museV2UsePresetGroup",
+    "museV2Extra",
     "videoAudioGroup",
     "videoCameraMotionGroup",
     "settingsSummaryBlock",
@@ -881,9 +899,26 @@ function createInitialState() {
   };
 }
 
+function settingsWithDefaults(input = {}) {
+  const settings = { ...DEFAULT_SETTINGS, ...input };
+  Object.assign(settings, museV2Settings(input));
+  if (isMuseVideoV2Model(settings.videoModel) && input.videoDuration == null) settings.videoDuration = 6;
+  return settings;
+}
+
+function museV2Settings(input) {
+  const settings = {};
+  for (const key of MUSE_V2_KEYS) {
+    const valid = typeof input[key] === typeof DEFAULT_SETTINGS[key]
+      && (!MUSE_V2_OPTIONS[key] || Object.hasOwn(MUSE_V2_OPTIONS[key], input[key]));
+    settings[key] = valid ? input[key] : DEFAULT_SETTINGS[key];
+  }
+  return settings;
+}
+
 function normalizeState(input) {
   const initial = createInitialState();
-  const settings = { ...DEFAULT_SETTINGS, ...(input.settings || {}) };
+  const settings = settingsWithDefaults(input.settings || {});
   settings.baseUrl = normalizeApiBaseUrl(settings.baseUrl);
   if (LEGACY_DEFAULT_API_BASE_URLS.has(settings.baseUrl)) {
     settings.baseUrl = DEFAULT_API_BASE_URL;
@@ -898,6 +933,9 @@ function normalizeState(input) {
     settings.videoStatusEndpoint = DEFAULT_SETTINGS.videoStatusEndpoint;
   }
   settings.videoCount = clampNumber(settings.videoCount, 1, 4, 1);
+  if (isMuseVideoV2Model(settings.videoModel)) {
+    settings.videoDuration = normalizeMuseV2Duration(settings.videoDuration, settings, createEmptyDraftMedia());
+  }
   settings.videoCameraMotion = typeof settings.videoCameraMotion === "string" ? settings.videoCameraMotion : "";
   if (input.settings?.imageSize && !input.settings?.imageAspectRatio) {
     settings.imageAspectRatio = aspectFromSize(input.settings.imageSize);
@@ -1340,6 +1378,7 @@ function createEmptyDraftMedia() {
     firstFrame: null,
     lastFrame: null,
     audio: null,
+    audios: [],
   };
 }
 
@@ -1573,8 +1612,7 @@ function bindEvents() {
   els.quickModel.addEventListener("change", () => {
     if (activeMode === "image") {
       if (state.settings.visualMode === "video") {
-        state.settings.videoModel = els.quickModel.value;
-        normalizeDocumentedVeo31DraftForModel();
+        selectVideoModel(els.quickModel.value);
       }
       else {
         state.settings.imageModel = els.quickModel.value;
@@ -1591,6 +1629,7 @@ function bindEvents() {
     syncSettingsForm();
     renderHeader();
     renderControls();
+    renderDraftMediaTray();
     renderOutputOptions();
     renderVisualMeta();
   });
@@ -1630,7 +1669,17 @@ function bindEvents() {
     }
   });
   els.stopButton.addEventListener("click", stopRequest);
-  els.uploadImageRefButton.addEventListener("click", () => els.imageReferenceFiles.click());
+  els.museV2Extra.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.isComposing) event.preventDefault();
+  });
+  els.museV2Extra.addEventListener("input", () => {
+    state.settings.museV2Extra = els.museV2Extra.value;
+    saveState();
+    updateMoreSettingsIndicator();
+  });
+  els.uploadImageRefButton.addEventListener("click", () => {
+    if (!blockedVideoUpload("image-reference")) els.imageReferenceFiles.click();
+  });
   els.uploadFirstFrameButton.addEventListener("click", () => {
     if (blockedVideoUpload("first-frame")) return;
     els.firstFrameFile.click();
@@ -1698,7 +1747,13 @@ function bindEvents() {
 
     const addMediaButton = event.target.closest("[data-add-media]");
     if (addMediaButton) {
-      if (addMediaButton.dataset.addMedia === "video" && !draftMedia.firstFrame) {
+      if (addMediaButton.dataset.addMedia === "video" && isMuseVideoV2Model(state.settings.videoModel)) {
+        if (state.settings.museV2FirstLastFrame) {
+          (draftMedia.firstFrame ? els.uploadLastFrameButton : els.uploadFirstFrameButton).click();
+        } else if (draftMedia.videoImages.length < videoReferenceImageLimit()) els.uploadImageRefButton.click();
+        else if (draftMedia.videoReferences.length < videoReferenceVideoLimit()) els.uploadVideoRefButton.click();
+        else els.uploadAudioButton.click();
+      } else if (addMediaButton.dataset.addMedia === "video" && !draftMedia.firstFrame) {
         els.firstFrameFile.click();
       } else {
         els.imageReferenceFiles.click();
@@ -1960,6 +2015,7 @@ function renderControls() {
   els.uploadVideoRefButton.hidden = !isVisual || visualMode !== "video" || grokVideoSelected || klingVideoSelected || documentedVeo31Selected;
   els.uploadAudioButton.hidden = !isVisual || visualMode !== "video" || grokVideoSelected || klingVideoSelected || documentedVeo31Selected;
   [
+    [els.uploadImageRefButton, "image-reference"],
     [els.uploadFirstFrameButton, "first-frame"],
     [els.uploadLastFrameButton, "last-frame"],
     [els.uploadVideoRefButton, "video-reference"],
@@ -1970,7 +2026,7 @@ function renderControls() {
     if (reason) button.setAttribute("aria-disabled", "true");
     else button.removeAttribute("aria-disabled");
     if (reason) button.title = reason;
-    else button.removeAttribute("title");
+    else if (kind !== "image-reference") button.removeAttribute("title");
   });
   if (visualContextBlocked()) {
     els.visualContextToggle.classList.remove("active");
@@ -2143,13 +2199,24 @@ function renderOutputOptions() {
   const usesOfficialGrokRequest = isGrokVideoModel(state.settings.videoModel);
   const videoAspectLabel = videoAspectRow?.querySelector(":scope > span");
   if (videoAspectLabel) videoAspectLabel.textContent = usesPixelSize ? "尺寸" : "视频比例";
-  const isMuse = isMuseVideoModel(state.settings.videoModel);
+  const isV2 = isMuseVideoV2Model(state.settings.videoModel);
+  const isMuse = !isV2 && isMuseVideoModel(state.settings.videoModel);
   const cameraMotionRow = els.videoCameraMotionGroup?.closest(".setting-row");
   if (cameraMotionRow) cameraMotionRow.hidden = !isMuse;
   if (videoResolutionRow) videoResolutionRow.hidden = usesPixelSize || isMuse;
   if (videoCountRow) videoCountRow.hidden = !isSeedanceModel(state.settings.videoModel);
   const documentedVeo31 = isDocumentedVeo31Model(state.settings.videoModel);
-  if (videoStyleRow) videoStyleRow.hidden = false;
+  if (videoStyleRow) videoStyleRow.hidden = isV2;
+  for (const [key, labels] of Object.entries(MUSE_V2_OPTIONS)) {
+    const group = els[`${key}Group`];
+    group.closest(".setting-row").hidden = !isV2;
+    if (isV2) {
+      const options = Object.entries(labels).map(([value, label]) => ({ value, label, disabledReason: museV2DisabledReason(key, value) }));
+      renderOptionGroup(group, key, options, state.settings[key]);
+    }
+  }
+  els.museV2Extra.closest(".setting-row").hidden = !isV2;
+  if (isV2) els.museV2Extra.value = state.settings.museV2Extra;
   if (videoAudioRow) videoAudioRow.hidden = videoAudioRowHidden(state.settings.videoModel);
   if (isMuse) {
     renderOptionGroup(els.videoCameraMotionGroup, "videoCameraMotion", MUSE_CAMERA_MOTION_OPTIONS, museCameraMotion());
@@ -2377,7 +2444,7 @@ function settingsSummaryParts() {
     const parts = [
       optionLabelForValue(videoAspectOptionsForModel(), effectiveVideoAspectRatio()),
     ];
-    if (!usesPixelVideoSizeOptions(modelId) && !isMuseVideoModel(modelId)) {
+    if (isMuseVideoV2Model(modelId) || (!usesPixelVideoSizeOptions(modelId) && !isMuseVideoModel(modelId))) {
       parts.push(optionLabelForValue(videoResolutionOptionsWithDims(), effectiveVideoResolution()));
     }
     parts.push(duration === -1 ? "自动" : `${duration}s`);
@@ -2434,6 +2501,8 @@ function updateMoreSettingsIndicator() {
       [els.imageCountGroup, () => effectiveImageCount(), DEFAULT_SETTINGS.imageCount],
     ]],
     [els.videoMoreSettings, [
+      ...Object.keys(MUSE_V2_OPTIONS).map((key) => [els[`${key}Group`], () => state.settings[key], DEFAULT_SETTINGS[key]]),
+      [els.museV2Extra, () => state.settings.museV2Extra, ""],
       [els.videoStyleGroup, () => state.settings.videoStyle, DEFAULT_SETTINGS.videoStyle],
       [els.videoCountGroup, () => effectiveVideoCount(), DEFAULT_SETTINGS.videoCount],
     ]],
@@ -2588,6 +2657,7 @@ function imageQualityOptionsForModel() {
 
 function videoResolutionOptionsForModel() {
   const modelId = state.settings.videoModel;
+  if (isMuseVideoV2Model(modelId)) return VIDEO_RESOLUTION_OPTIONS.filter(({ value }) => ["720p", "1080p"].includes(value));
   if (isKlingModel(modelId)) {
     return VIDEO_RESOLUTION_OPTIONS.filter((option) => ["720p", "1080p", "4k"].includes(option.value));
   }
@@ -2621,6 +2691,7 @@ function videoResolutionOptionsForModel() {
 
 function videoAspectOptionsForModel() {
   const modelId = state.settings.videoModel;
+  if (isMuseVideoV2Model(modelId)) return MUSE_V2_ASPECTS.map((value) => ({ value, label: value }));
   if (isKlingModel(modelId)) {
     return VIDEO_ASPECT_OPTIONS.filter((option) => KLING_ASPECTS.includes(option.value));
   }
@@ -2657,6 +2728,7 @@ function videoAspectOptionsForModel() {
 
 function videoDurationOptionsForModel() {
   const modelId = state.settings.videoModel;
+  if (isMuseVideoV2Model(modelId)) return museV2Seconds().map((seconds) => ({ value: String(seconds), label: `${seconds}s` }));
   if (isMuseVideoModel(modelId)) {
     const fixed = museFixedSeconds(modelId);
     const list = fixed ? [fixed] : Array.from({ length: MUSE_VIDEO_MAX_SECONDS }, (_, index) => index + 1);
@@ -2699,14 +2771,51 @@ function videoDurationOptionsForModel() {
   return [{ value: "-1", label: "自动" }, ...options];
 }
 
+function draftAudios(media = draftMedia) {
+  return media.audios?.length ? media.audios : media.audio ? [media.audio] : [];
+}
+
+function museV2Seconds(settings = state.settings, media = draftMedia) {
+  const long = settings.museV2FirstLastFrame || (settings.museV2VideoMode === "auto"
+    && !media.videoImages.length && !media.videoReferences.length && !draftAudios(media).length);
+  return Array.from({ length: 28 }, (_, index) => index + 3).concat(long ? [35, 40, 45, 50, 55, 60] : [40, 50, 60]);
+}
+
+function normalizeMuseV2Duration(value, settings = state.settings, media = draftMedia) {
+  const seconds = typeof value === "string" && value.trim() ? Number(value) : value;
+  if (!Number.isFinite(seconds)) return 6;
+  return museV2Seconds(settings, media).reduce((best, next) => Math.abs(next - seconds) < Math.abs(best - seconds) ? next : best);
+}
+
 function museFixedSeconds(modelId) {
+  if (isMuseVideoV2Model(modelId)) return 0;
   const match = /muse.*?[-_](\d+)s$/i.exec(String(modelId || "").trim());
   return match ? Number(match[1]) : 0;
 }
 
-// r26: why a material purpose is unavailable for the current video model ("" = available).
-// kinds: first-frame, last-frame, video-reference, audio, context
+function museV2DisabledReason(key, value) {
+  if (key === "museV2VideoMode" && value !== "auto") {
+    if (state.settings.museV2FirstLastFrame) return "首尾帧模式不能使用参考视频";
+    if (!draftMedia.videoReferences.length) return "编辑/续拍必须先上传参考视频";
+  }
+  if (key === "museV2FirstLastFrame") {
+    if (value === "true") return museV2ReferenceConflict();
+    if (draftMedia.firstFrame || draftMedia.lastFrame) return "请先移除首帧/尾帧";
+  }
+  return "";
+}
+
 function videoMediaBlockedReason(kind, modelId = state.settings.videoModel) {
+  if (isMuseVideoV2Model(modelId)) {
+    if (kind === "context") return "Muse 不使用上下文";
+    if (state.settings.museV2FirstLastFrame) {
+      if (kind === "last-frame" && !draftMedia.firstFrame) return "请先上传首帧";
+      if (kind === "image-reference") return "首尾帧模式不能使用参考图";
+      if (kind === "video-reference") return "首尾帧模式不能使用参考视频";
+      if (kind === "audio") return "首尾帧模式不能使用参考音频";
+    } else if (kind === "first-frame" || kind === "last-frame") return "请先在视频设置切换为首尾帧模式";
+    return "";
+  }
   if (isMuseVideoModel(modelId)) {
     if (kind === "video-reference") return "Muse 不支持参考视频";
     if (kind === "audio") return "Muse 不支持参考音频（原生有声）";
@@ -2716,8 +2825,13 @@ function videoMediaBlockedReason(kind, modelId = state.settings.videoModel) {
 }
 
 function videoReferenceImageLimit(modelId = state.settings.videoModel) {
+  if (isMuseVideoV2Model(modelId)) return 20;
   if (isMuseVideoModel(modelId)) return MUSE_VIDEO_MAX_REFERENCE_IMAGES;
   return 6;
+}
+
+function videoReferenceVideoLimit(modelId = state.settings.videoModel) {
+  return isMuseVideoV2Model(modelId) ? 5 : 3;
 }
 
 function blockedVideoUpload(kind) {
@@ -2781,6 +2895,7 @@ function isGrokImagine15Model(modelId) {
 }
 
 function videoAudioRowHidden(modelId) {
+  if (isMuseVideoV2Model(modelId)) return false;
   return isGrokVideoModel(modelId) || isDocumentedVeo31Model(modelId) || isMuseVideoModel(modelId)
     || isSoraVideoModel(modelId) || isVeoModel(modelId);
 }
@@ -2881,6 +2996,7 @@ function usesPixelVideoSizeOptions(modelId = state.settings.videoModel) {
 
 function effectiveVideoAspectRatio(modelId = state.settings.videoModel) {
   const ratio = state.settings.videoAspectRatio;
+  if (isMuseVideoV2Model(modelId)) return MUSE_V2_ASPECTS.includes(ratio) ? ratio : "16:9";
   if (isMuseVideoModel(modelId)) return MUSE_VIDEO_ASPECT_OPTIONS.includes(ratio) ? ratio : "16:9";
   if (isKlingModel(modelId)) return KLING_ASPECTS.includes(ratio) ? ratio : "16:9";
   if (isSoraVideoModel(modelId)) {
@@ -2907,6 +3023,7 @@ function effectiveVideoAspectRatio(modelId = state.settings.videoModel) {
 
 function effectiveVideoResolution(modelId = state.settings.videoModel) {
   const resolution = state.settings.videoResolution;
+  if (isMuseVideoV2Model(modelId)) return resolution === "1080p" ? resolution : "720p";
   if (isMuseVideoModel(modelId)) return "720p";
   if (isKlingModel(modelId)) return ["720p", "1080p", "4k"].includes(resolution) ? resolution : "720p";
   if (isSeedance25Model(modelId)) return ["480p", "720p", "1080p", "4k"].includes(resolution) ? resolution : "720p";
@@ -2934,6 +3051,7 @@ function normalizeSeedDanceDuration(value, modelId = state.settings.videoModel) 
 }
 
 function normalizeMuseDuration(value, modelId = state.settings.videoModel) {
+  if (isMuseVideoV2Model(modelId)) return normalizeMuseV2Duration(value);
   const fixed = museFixedSeconds(modelId);
   if (fixed) return fixed;
   const duration = Number(value);
@@ -3013,6 +3131,7 @@ function normalizeDocumentedVeo31DraftForModel(modelId = state.settings.videoMod
   if (!isDocumentedVeo31Model(modelId)) return;
   draftMedia.videoReferences = [];
   draftMedia.audio = null;
+  draftMedia.audios = [];
   if (isDocumentedVeo31FastModel(modelId) || usesDeepRouterDocumentedVeo31Compatibility(modelId)) {
     draftMedia.videoImages = [];
     draftMedia.lastFrame = null;
@@ -3040,9 +3159,14 @@ function setVisualOption(key, value) {
   if (key === "videoDuration") state.settings[key] = effectiveVideoDurationForValue(value);
   else if (key === "videoCount") state.settings[key] = clampNumber(value, 1, 4, 1);
   else if (key === "imageCount") state.settings[key] = clampNumber(value, 1, imageCountLimit(state.settings.imageModel), 1);
-  else if (key === "videoAudio" || key === "imageWatermark" || key === "imageSequential") state.settings[key] = value === "true";
+  else if (["videoAudio", "imageWatermark", "imageSequential", "museV2FirstLastFrame", "museV2UsePreset"].includes(key)) state.settings[key] = value === "true";
   else if (key === "imageQuality") state.settings[key] = normalizeImageQualityForModel(state.settings.imageModel, value);
   else state.settings[key] = value;
+  if (key === "museV2FirstLastFrame") {
+    if (state.settings.museV2FirstLastFrame) state.settings.museV2VideoMode = "auto";
+    renderControls();
+    renderDraftMediaTray();
+  }
   saveState();
   renderOutputOptions();
   renderVisualMeta();
@@ -4729,6 +4853,7 @@ async function submitVideoTask(task, requestPrompt, profile, signal) {
 
 function buildVideoRequest(prompt, profile) {
   const settings = state.settings;
+  if (isMuseVideoV2Model(settings.videoModel)) return buildMuseVideoV2Request(prompt, profile || inferModelProfile(settings.videoModel));
   const apiStyle = resolveVideoApiStyle(profile);
   if (profile?.provider === "kling") return buildKlingVideoRequest(prompt, profile);
   if (profile?.provider === "xai") return buildGrokVideoRequest(prompt, profile);
@@ -4771,6 +4896,75 @@ function buildVideoRequest(prompt, profile) {
   };
 }
 
+const MUSE_V2_FORMATS = {
+  image: { mime: /^image\/(jpeg|png|webp|gif)$/, ext: /\.(jpe?g|png|webp|gif)$/i, error: "图片仅支持 JPEG、PNG、WebP、GIF" },
+  video: { mime: /^video\/(mp4|quicktime|mov)$/, ext: /\.(mp4|mov)$/i, error: "参考视频仅支持 MP4、MOV" },
+  audio: { mime: /^audio\/(mpeg|mp3|wav|x-wav|wave|mp4|m4a|x-m4a)$/, ext: /\.(mp3|wav|m4a)$/i, error: "参考音频仅支持 MP3、WAV、M4A" },
+};
+
+function validateMuseV2Media(kind, items) {
+  const format = MUSE_V2_FORMATS[kind];
+  if (kind === "image" && items.length > videoReferenceImageLimit()) throw new Error("参考图最多 20 张");
+  if (kind === "video" && items.length > videoReferenceVideoLimit()) throw new Error("参考视频最多 5 段");
+  if (kind === "audio" && items.length > 5) throw new Error("参考音频最多 5 个");
+  for (const item of items) {
+    const mime = (item.mime || item.type || /^data:([^;,]+)/.exec(item.dataUrl)?.[1] || "").toLowerCase();
+    const known = mime && mime !== "application/octet-stream";
+    if (known ? !format.mime.test(mime) : !format.ext.test(item.name)) throw new Error(format.error);
+  }
+  if (kind === "audio" && items.reduce((sum, item) => sum + (item.size || 0), 0) > 128 * 1024 * 1024) {
+    throw new Error("参考音频合计不能超过 128 MiB");
+  }
+  if (kind === "video") {
+    const durations = items.map((item) => item.duration).filter(Number.isFinite);
+    if (durations.some((duration) => duration < 4)) throw new Error("每段参考视频至少 4 秒");
+    if (durations.reduce((sum, duration) => sum + duration, 0) > 30) throw new Error("参考视频总时长不能超过 30 秒");
+  }
+}
+
+function museV2ReferenceConflict() {
+  const types = [];
+  if (draftMedia.videoImages.length) types.push("参考图");
+  if (draftMedia.videoReferences.length) types.push("参考视频");
+  if (draftAudios().length) types.push("参考音频");
+  return types.length ? `首尾帧模式请先移除${types.join("、")}` : "";
+}
+
+function buildMuseVideoV2Request(prompt, profile) {
+  const settings = state.settings;
+  const frames = settings.museV2FirstLastFrame;
+  const videos = draftMedia.videoReferences;
+  const audios = draftAudios();
+  if (!prompt?.trim()) throw new Error("请输入视频提示词");
+  if (frames) {
+    const conflict = museV2ReferenceConflict();
+    if (conflict) throw new Error(conflict);
+    if (!draftMedia.firstFrame) throw new Error("首尾帧模式请先上传首帧");
+  } else if (draftMedia.firstFrame || draftMedia.lastFrame) {
+    throw new Error("请先移除首帧/尾帧，或切换为首尾帧模式");
+  }
+  if (settings.museV2VideoMode !== "auto" && !videos.length) throw new Error("编辑/续拍必须先上传参考视频");
+  const images = frames ? [draftMedia.firstFrame, draftMedia.lastFrame].filter(Boolean) : draftMedia.videoImages;
+  validateMuseV2Media("image", images);
+  validateMuseV2Media("video", videos);
+  validateMuseV2Media("audio", audios);
+  const urls = (items) => items.length ? items.map((item) => item.dataUrl) : undefined;
+  return {
+    label: `${profile?.vendor || "Muse"} 视频参数`,
+    endpoint: videoGenerationEndpoint(profile),
+    headers: authHeaders(),
+    body: JSON.stringify({
+      model: settings.videoModel, prompt, seconds: effectiveVideoDuration(),
+      aspect_ratio: effectiveVideoAspectRatio(), resolution: effectiveVideoResolution(),
+      first_last_frame: frames, images: urls(images), videos: urls(videos), audios: urls(audios),
+      metadata: {
+        audio: effectiveVideoAudio(), video_mode: settings.museV2VideoMode, style: settings.museV2Style,
+        use_preset: settings.museV2UsePreset, extra: settings.museV2Extra.trim() || undefined,
+      },
+    }),
+  };
+}
+
 function buildMuseVideoRequest(prompt, profile) {
   const settings = state.settings;
   const modelId = settings.videoModel;
@@ -4808,7 +5002,7 @@ function buildKlingVideoRequest(prompt, profile) {
   if (!omni && (draftMedia.videoImages.length > 1 || (draftMedia.firstFrame && draftMedia.videoImages.length))) {
     throw new Error("kling-3.0 图生视频仅支持一张首帧图片");
   }
-  if (draftMedia.videoReferences.length || draftMedia.audio) {
+  if (draftMedia.videoReferences.length || draftAudios().length) {
     throw new Error("Kling 3.0 当前仅支持图片输入和原生音频生成");
   }
   const maxReferences = draftMedia.firstFrame && draftMedia.lastFrame ? 2 : 3;
@@ -4999,7 +5193,7 @@ function hasSeedance25MediaInputs() {
       || draftMedia.lastFrame
       || draftMedia.videoImages.length
       || draftMedia.videoReferences.length
-      || draftMedia.audio
+      || draftAudios().length
   );
 }
 
@@ -5017,13 +5211,14 @@ function buildSeedance20Content(prompt) {
   draftMedia.videoReferences.forEach((item) => {
     if (item?.dataUrl) content.push({ type: "video_url", video_url: { url: item.dataUrl }, role: "reference_video" });
   });
-  if (draftMedia.audio) {
+  const audio = draftAudios()[0];
+  if (audio) {
     if (!draftMedia.videoImages.length && !draftMedia.videoReferences.length) {
       throw new Error("Seedance 2.0 音频参考需要同时上传参考图片或参考视频");
     }
     content.push({
       type: "audio_url",
-      audio_url: { url: draftMedia.audio.dataUrl },
+      audio_url: { url: audio.dataUrl },
       role: "reference_audio",
     });
   }
@@ -5347,7 +5542,7 @@ function videoTaskParams() {
     count: isSeedanceModel(settings.videoModel)
       ? effectiveVideoCount(settings.videoModel)
       : undefined,
-    style: settings.videoStyle,
+    ...(isMuseVideoV2Model(settings.videoModel) ? museV2Settings(settings) : { style: settings.videoStyle }),
     audio: effectiveVideoAudio(settings.videoModel) ? "开" : "关",
   };
 }
@@ -5358,7 +5553,7 @@ function buildVideoReferences() {
   if (draftMedia.lastFrame) refs.push({ role: "last_frame", ...mediaPayload(draftMedia.lastFrame) });
   draftMedia.videoImages.forEach((item) => refs.push({ role: "reference_image", ...mediaPayload(item) }));
   draftMedia.videoReferences.forEach((item) => refs.push({ role: "reference_video", ...mediaPayload(item) }));
-  if (draftMedia.audio) refs.push({ role: "audio", ...mediaPayload(draftMedia.audio) });
+  draftAudios().forEach((item) => refs.push({ role: "audio", ...mediaPayload(item) }));
   return refs;
 }
 
@@ -5368,7 +5563,7 @@ function videoReferenceMeta() {
   if (draftMedia.lastFrame) refs.push({ role: "尾帧", ...mediaMeta(draftMedia.lastFrame) });
   draftMedia.videoImages.forEach((item) => refs.push({ role: "参考图", ...mediaMeta(item) }));
   draftMedia.videoReferences.forEach((item) => refs.push({ role: "参考视频", ...mediaMeta(item) }));
-  if (draftMedia.audio) refs.push({ role: "音频", ...mediaMeta(draftMedia.audio) });
+  draftAudios().forEach((item) => refs.push({ role: "音频", ...mediaMeta(item) }));
   return refs;
 }
 
@@ -5748,7 +5943,8 @@ function renderVisualTask(task) {
   Object.entries(task.params || {}).forEach(([key, value]) => {
     if (value === undefined || value === null || value === "") return;
     const chip = document.createElement("span");
-    chip.textContent = `${paramLabel(key)} ${value}`;
+    const display = isMuseVideoV2Model(task.model) ? MUSE_V2_OPTIONS[key]?.[value] ?? value : value;
+    chip.textContent = `${paramLabel(key)} ${display}`;
     params.appendChild(chip);
   });
   if (task.contextApplied) {
@@ -6027,15 +6223,17 @@ function applyVisualTaskSettings(task) {
   state.settings.visualMode = task.type === "video" ? "video" : "image";
   if (task.type === "video") {
     if (task.model) state.settings.videoModel = task.model;
+    const isV2 = isMuseVideoV2Model(state.settings.videoModel);
+    if (isV2) Object.assign(state.settings, museV2Settings(params));
     if (params.aspectRatio) state.settings.videoAspectRatio = params.aspectRatio;
     if (params.resolution) state.settings.videoResolution = params.resolution;
     if (params.duration) {
-      state.settings.videoDuration = params.duration === "自动"
-        ? -1
-        : clampNumber(parseInt(params.duration, 10), 1, 30, state.settings.videoDuration);
+      const seconds = parseInt(params.duration, 10);
+      if (isV2) state.settings.videoDuration = normalizeMuseV2Duration(seconds);
+      else state.settings.videoDuration = params.duration === "自动" ? -1 : clampNumber(seconds, 1, 30, state.settings.videoDuration);
     }
     if (params.count) state.settings.videoCount = clampNumber(params.count, 1, 4, state.settings.videoCount);
-    if (params.style) state.settings.videoStyle = params.style;
+    if (!isV2 && params.style) state.settings.videoStyle = params.style;
     if (params.audio) state.settings.videoAudio = params.audio === "开" || params.audio === true;
   } else {
     if (task.model) state.settings.imageModel = task.model;
@@ -6054,7 +6252,7 @@ function videoDraftReferenceCount() {
     draftMedia.videoReferences.length +
     Number(Boolean(draftMedia.firstFrame)) +
     Number(Boolean(draftMedia.lastFrame)) +
-    Number(Boolean(draftMedia.audio))
+    draftAudios().length
   );
 }
 
@@ -6256,13 +6454,36 @@ function renderVisualMeta() {
   }
 }
 
+function validateMuseV2Upload(kind, items) {
+  if (kind === "video-reference") validateMuseV2Media("video", [...draftMedia.videoReferences, ...items]);
+  else if (kind === "audio") validateMuseV2Media("audio", [...draftAudios(), ...items]);
+  else if (kind === "image-reference") validateMuseV2Media("image", [...draftMedia.videoImages, ...items]);
+  else validateMuseV2Media("image", items);
+}
+
 async function handleReferenceFiles(event, kind) {
   const files = Array.from(event.target.files || []);
   event.target.value = "";
   if (!files.length) return;
-  if (kind !== "image-reference" && blockedVideoUpload(kind)) return;
+  if (blockedVideoUpload(kind)) return;
+  const isV2 = state.settings.visualMode === "video" && isMuseVideoV2Model(state.settings.videoModel);
   try {
+    if (isV2) validateMuseV2Upload(kind, files);
     const items = await Promise.all(files.map((file) => readMediaFile(file)));
+    if (kind === "video-reference" || kind === "audio") {
+      const probes = items.map(async (item) => {
+        const duration = await probeMediaDuration(item.file, kind === "audio" ? "audio" : "video");
+        if (Number.isFinite(duration)) item.duration = duration;
+      });
+      if (isV2) await Promise.all(probes);
+    }
+    if (isV2 !== (state.settings.visualMode === "video" && isMuseVideoV2Model(state.settings.videoModel))) {
+      throw new Error("视频模型已切换，请重新上传素材");
+    }
+    if (isV2) {
+      if (blockedVideoUpload(kind)) return;
+      validateMuseV2Upload(kind, items);
+    }
     if (kind === "image-reference") {
       if (state.settings.visualMode === "video") {
         if (isDocumentedVeo31FastModel(state.settings.videoModel)
@@ -6277,14 +6498,16 @@ async function handleReferenceFiles(event, kind) {
           const limit = isKlingOmniModel(state.settings.videoModel) ? 3 : 1;
           draftMedia.videoImages = uniqueMedia([...draftMedia.videoImages, ...items]).slice(0, limit);
         } else {
-          draftMedia.videoImages = uniqueMedia([...draftMedia.videoImages, ...items]).slice(0, videoReferenceImageLimit());
+          const images = [...draftMedia.videoImages, ...items];
+          draftMedia.videoImages = isV2 ? images : uniqueMedia(images).slice(0, videoReferenceImageLimit());
         }
       } else {
         draftMedia.imageReferences = uniqueMedia([...draftMedia.imageReferences, ...items]).slice(0, 9);
         syncImageModeFromReferences();
       }
     } else if (kind === "video-reference") {
-      draftMedia.videoReferences = uniqueMedia([...draftMedia.videoReferences, ...items]).slice(0, 3);
+      const videos = [...draftMedia.videoReferences, ...items];
+      draftMedia.videoReferences = isV2 ? videos : uniqueMedia(videos).slice(0, videoReferenceVideoLimit());
       state.settings.visualMode = "video";
     } else if (kind === "first-frame") {
       if (isDocumentedVeo31Model(state.settings.videoModel)) draftMedia.videoImages = [];
@@ -6294,7 +6517,8 @@ async function handleReferenceFiles(event, kind) {
       draftMedia.lastFrame = items[0];
       state.settings.visualMode = "video";
     } else if (kind === "audio") {
-      draftMedia.audio = items[0];
+      draftMedia.audios = isV2 ? [...draftAudios(), ...items] : [items[0]];
+      draftMedia.audio = draftMedia.audios[0];
       state.settings.visualMode = "video";
     }
     activeMode = "image";
@@ -6303,6 +6527,30 @@ async function handleReferenceFiles(event, kind) {
   } catch (error) {
     showToast(normalizeError(error), true);
   }
+}
+
+function probeMediaDuration(file, kind) {
+  return new Promise((resolve) => {
+    let url;
+    let element;
+    const finish = (duration) => {
+      clearTimeout(timer);
+      resolve(duration);
+      if (element) element.onloadedmetadata = element.onerror = null;
+      if (url) URL.revokeObjectURL(url);
+    };
+    const timer = setTimeout(finish, 4000);
+    try {
+      element = document.createElement(kind);
+      element.preload = "metadata";
+      element.onloadedmetadata = () => finish(element.duration);
+      element.onerror = () => finish();
+      url = URL.createObjectURL(file);
+      element.src = url;
+    } catch {
+      finish();
+    }
+  });
 }
 
 function readMediaFile(file) {
@@ -6382,14 +6630,19 @@ function renderDraftMediaTray() {
     if (draftMedia.lastFrame) items.push({ key: "lastFrame", label: "尾帧", item: draftMedia.lastFrame });
     draftMedia.videoImages.forEach((item) => items.push({ key: "videoImages", label: "参考图", item }));
     draftMedia.videoReferences.forEach((item) => items.push({ key: "videoReferences", label: "参考视频", item }));
-    if (draftMedia.audio) items.push({ key: "audio", label: "音频", item: draftMedia.audio });
+    draftAudios().forEach((item) => items.push({ key: "audios", label: "音频", item }));
   }
-  const limit = isVideoMode ? 15 : 9;
+  const isV2 = isVideoMode && isMuseVideoV2Model(state.settings.videoModel);
+  const frames = isV2 && state.settings.museV2FirstLastFrame;
+  const limit = frames ? 2 : isV2 ? 30 : isVideoMode ? 15 : 9;
   if (els.referencePanel) els.referencePanel.hidden = false;
-  if (els.referenceCount) els.referenceCount.textContent = `${items.length} / ${limit} · 最多 ${limit} 个`;
+  if (els.referenceCount) els.referenceCount.textContent = isV2
+    ? frames ? `图 ${[draftMedia.firstFrame, draftMedia.lastFrame].filter(Boolean).length}/2`
+      : `图 ${draftMedia.videoImages.length}/20 · 视频 ${draftMedia.videoReferences.length}/5 · 音频 ${draftAudios().length}/5`
+    : `${items.length} / ${limit} · 最多 ${limit} 个`;
   if (els.referenceSlotHint) {
     els.referenceSlotHint.hidden = false;
-    els.referenceSlotHint.textContent = isVideoMode
+    els.referenceSlotHint.textContent = isV2 ? "可用 @Image1/@Video1/@Audio1 按顺序引用素材；参考图建议≤8 张。" : isVideoMode
       ? "先点 ＋ 上传，再点缩略图指定用途"
       : "点 ＋ 上传参考图，可用于图生图";
   }
@@ -6430,6 +6683,7 @@ function findDraftMedia(key, id) {
 // first/last-frame vs reference rules keep their upload-time behaviour only.
 function availableImagePurposes() {
   const modelId = state.settings.videoModel;
+  if (isMuseVideoV2Model(modelId)) return [];
   if (isDocumentedVeo31Model(modelId) || isKlingModel(modelId) || isGrokVideoModel(modelId)) return [];
   const purposes = [];
   if (els.uploadImageRefButton && !els.uploadImageRefButton.hidden) purposes.push({ key: "videoImages", label: "参考图" });
@@ -6476,13 +6730,17 @@ function assignDraftPurpose(targetKey) {
 }
 
 function removeDraftMedia(key, id) {
-  if (Array.isArray(draftMedia[key])) {
+  if (key === "audios" || key === "audio") {
+    draftMedia.audios = draftAudios().filter((item) => item.id !== id);
+    draftMedia.audio = draftMedia.audios[0] || null;
+  } else if (Array.isArray(draftMedia[key])) {
     draftMedia[key] = draftMedia[key].filter((item) => item.id !== id);
   } else if (draftMedia[key]?.id === id) {
     draftMedia[key] = null;
   }
   syncImageModeFromReferences();
   saveState();
+  if (isMuseVideoV2Model(state.settings.videoModel)) renderControls();
   renderDraftMediaTray();
   renderOutputOptions();
   renderVisualMeta();
@@ -6721,10 +6979,15 @@ function currentModelForType(type) {
   return state.settings.chatModel;
 }
 
+function selectVideoModel(modelId) {
+  if (isMuseVideoV2Model(modelId) && !isMuseVideoV2Model(state.settings.videoModel)) state.settings.videoDuration = 6;
+  state.settings.videoModel = modelId;
+  normalizeDocumentedVeo31DraftForModel();
+}
+
 function applyModelSelection(type, modelId) {
   if (type === "video") {
-    state.settings.videoModel = modelId;
-    normalizeDocumentedVeo31DraftForModel();
+    selectVideoModel(modelId);
   }
   else if (type === "image") {
     state.settings.imageModel = modelId;
@@ -6752,13 +7015,13 @@ function saveSettingsFromForm(options = {}) {
 
 function saveSettingsFromFormUnsafe(options = {}) {
   const values = settingsFormValues();
+  if (values.videoModel && values.videoModel !== state.settings.videoModel) selectVideoModel(values.videoModel);
   state.settings = {
     ...state.settings,
     baseUrl: normalizeApiBaseUrl(values.baseUrl) || DEFAULT_API_BASE_URL,
     apiKey: values.apiKey.trim(),
     chatModel: values.chatModel,
     imageModel: values.imageModel || state.settings.imageModel,
-    videoModel: values.videoModel || state.settings.videoModel,
     temperature: clampNumber(values.temperature, 0, 2, 0.7),
     contextTurns: clampNumber(values.contextTurns, 1, 50, 10),
     visualContextTurns: clampNumber(values.visualContextTurns, 1, 10, 4),
@@ -7688,6 +7951,9 @@ function inferModelProfile(modelId, raw = {}) {
   if (isSoraVideoModel(id)) return { id: modelId, label: modelId, vendor: "OpenAI", type: "video", provider: "sora", capabilities: ["视频"] };
   if (id.includes("veo")) return { id: modelId, label: modelId, vendor: "Google", type: "video", provider: "veo", capabilities: ["视频"] };
   if (id.includes("seedance")) return { id: modelId, label: modelId, vendor: "Doubao", type: "video", provider: "seedance", capabilities: ["视频"] };
+  if (isMuseVideoV2Model(id)) {
+    return { id: modelId, label: modelId, vendor: "Muse", type: "video", provider: "muse", capabilities: ["文生视频", "首尾帧", "参考图", "参考视频", "参考音频", "编辑", "续拍"] };
+  }
   if (isMuseVideoModel(id)) {
     return { id: modelId, label: modelId, vendor: "Muse", type: "video", provider: "muse", capabilities: ["文生视频", "图生视频", "首帧", "尾帧", "参考图"] };
   }
@@ -7895,6 +8161,10 @@ function isLegacyGeminiImageModel(modelId) {
   return /^gemini-2\.5-flash-image(?:-preview)?$/i.test(String(modelId || "").trim());
 }
 
+function isMuseVideoV2Model(modelId) {
+  return /^muse-video-v2$/i.test(String(modelId || "").trim());
+}
+
 function isMuseVideoModel(modelId) {
   const id = String(modelId || "").trim().toLowerCase();
   if (!id.includes("muse")) return false;
@@ -7989,6 +8259,7 @@ function mediaPayload(item) {
 
 function mediaMeta(item) {
   return {
+    ...(Number.isFinite(item.duration) ? { duration: item.duration } : {}),
     name: item.name,
     mime: item.mime,
     size: item.size,
@@ -8024,6 +8295,11 @@ function paramLabel(key) {
     aspectRatio: "比例",
     quality: "质量",
     style: "风格",
+    museV2FirstLastFrame: "生成方式",
+    museV2VideoMode: "视频模式",
+    museV2Style: "风格",
+    museV2UsePreset: "预设指令",
+    museV2Extra: "补充说明",
     count: "数量",
     resolution: "清晰度",
     duration: "时长",
@@ -8148,6 +8424,19 @@ if (typeof module !== "undefined" && module.exports) {
     isSeedreamModel,
     isLegacyGeminiImageModel,
     isMuseVideoModel,
+    isMuseVideoV2Model,
+    normalizeMuseV2Duration,
+    museV2DisabledReason,
+    videoReferenceMeta,
+    videoTaskParams,
+    applyVisualTaskSettings,
+    handleReferenceFiles,
+    effectiveVideoDurationForValue,
+    videoMediaBlockedReason,
+    videoReferenceImageLimit,
+    videoReferenceVideoLimit,
+    videoDraftReferenceCount,
+    applyModelSelection,
     normalizeMuseDuration,
     seedreamSizeFromTier,
     gptImageBackgroundValue,
@@ -8192,7 +8481,7 @@ if (typeof module !== "undefined" && module.exports) {
       return state.settings;
     },
     setTestSettings(settings) {
-      state.settings = { ...DEFAULT_SETTINGS, ...settings };
+      state.settings = settingsWithDefaults(settings);
     },
     els,
     locateVisualTask,

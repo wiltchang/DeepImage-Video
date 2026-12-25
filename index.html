@@ -6,7 +6,7 @@
     <meta name="theme-color" content="#f8f8f9" />
     <title>DeepImage2-Video</title>
     <link rel="icon" href="./favicon.ico?v=20260727-40" sizes="any" />
-    <link rel="stylesheet" href="./styles.css?v=20261210-r34" />
+    <link rel="stylesheet" href="./styles.css?v=20261225-r35" />
   </head>
   <body>
     <div id="app" class="app-shell">
@@ -251,6 +251,26 @@
                     <span class="more-settings-caret" aria-hidden="true">⌄</span>
                   </button>
                   <div id="videoMoreSettingsBody" class="more-settings-body" hidden>
+                    <div class="setting-row" hidden>
+                      <span>生成方式</span>
+                      <div id="museV2FirstLastFrameGroup" class="pill-grid"></div>
+                    </div>
+                    <div class="setting-row" hidden>
+                      <span>视频模式</span>
+                      <div id="museV2VideoModeGroup" class="pill-grid"></div>
+                    </div>
+                    <div class="setting-row" hidden>
+                      <span>风格</span>
+                      <div id="museV2StyleGroup" class="pill-grid"></div>
+                    </div>
+                    <div class="setting-row" hidden>
+                      <span>预设指令</span>
+                      <div id="museV2UsePresetGroup" class="pill-grid"></div>
+                    </div>
+                    <div class="setting-row" hidden>
+                      <span>补充说明</span>
+                      <input id="museV2Extra" type="text" aria-label="补充说明" placeholder="补充画面、节奏或风格要求（可选）" />
+                    </div>
                     <div class="setting-row">
                       <span>风格</span>
                       <div id="videoStyleGroup" class="pill-grid"></div>
@@ -473,13 +493,13 @@
     <input id="importFile" type="file" accept="application/json" hidden />
     <input id="imageReferenceFiles" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
     <input id="videoReferenceFiles" type="file" accept="video/mp4,video/webm,video/quicktime" multiple hidden />
-    <input id="firstFrameFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
-    <input id="lastFrameFile" type="file" accept="image/png,image/jpeg,image/webp" hidden />
-    <input id="audioReferenceFile" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm" hidden />
+    <input id="firstFrameFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+    <input id="lastFrameFile" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+    <input id="audioReferenceFile" type="file" accept="audio/mpeg,audio/wav,audio/mp4,audio/webm,.mp3,.wav,.m4a" multiple hidden />
     <input id="chatAttachmentFiles" type="file" accept="image/*,text/*,.pdf,.doc,.docx,.csv,.json,.md,.xml" multiple hidden />
     <datalist id="modelOptions"></datalist>
     <div id="toast" class="toast" popover="manual" role="status" aria-live="polite" hidden></div>
 
-    <script src="./app.js?v=20261210-r34" defer></script>
+    <script src="./app.js?v=20261225-r35" defer></script>
   </body>
 </html>

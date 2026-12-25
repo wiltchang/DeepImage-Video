@@ -3961,6 +3961,17 @@ summary:active,
   font-weight: 700;
 }
 
+#museV2Extra {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  background: transparent;
+}
+
 .reference-slot-hint {
   margin: 8px 0 0;
   color: var(--text-soft);
