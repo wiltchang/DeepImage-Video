@@ -1696,10 +1696,10 @@ function bindEvents() {
     }
   });
   els.stopButton.addEventListener("click", stopRequest);
-  els.museV2Extra.addEventListener("keydown", (event) => {
+  els.museV2Extra?.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.isComposing) event.preventDefault();
   });
-  els.museV2Extra.addEventListener("input", () => {
+  els.museV2Extra?.addEventListener("input", () => {
     state.settings.museV2Extra = els.museV2Extra.value;
     saveState();
     updateMoreSettingsIndicator();
@@ -2164,13 +2164,13 @@ function renderOutputOptions() {
   const usesPixelSize = usesPixelVideoSizeOptions(state.settings.videoModel);
   const grokImageSelected = isGrokImagineImageModel(state.settings.imageModel);
   applySettingsPopoverVisibility();
-  els.imageOutputSettings.hidden = isVideo;
-  els.videoOutputSettings.hidden = !isVideo;
+  if (els.imageOutputSettings) els.imageOutputSettings.hidden = isVideo;
+  if (els.videoOutputSettings) els.videoOutputSettings.hidden = !isVideo;
   const isDallE3 = state.settings.imageModel === "dall-e-3";
 
-  const imageSizeRow = els.imageSizeGroup.closest(".setting-row");
-  const imageStyleRow = els.imageStyleGroup.closest(".setting-row");
-  const imageQualityRow = els.imageQualityGroup.closest(".setting-row");
+  const imageSizeRow = els.imageSizeGroup?.closest(".setting-row");
+  const imageStyleRow = els.imageStyleGroup?.closest(".setting-row");
+  const imageQualityRow = els.imageQualityGroup?.closest(".setting-row");
   const seedreamSelected = isSeedreamModel(state.settings.imageModel);
   const gptImageSelected = isGptImageModel(state.settings.imageModel);
   if (imageSizeRow) imageSizeRow.hidden = grokImageSelected;
@@ -2218,13 +2218,13 @@ function renderOutputOptions() {
     disabled: isDallE3,
     disabledReason: "DALL-E 3 每次仅生成 1 张",
   });
-  els.imageCountGroup.title = isDallE3 ? "DALL-E 3 每次仅生成 1 张" : "";
+  if (els.imageCountGroup) els.imageCountGroup.title = isDallE3 ? "DALL-E 3 每次仅生成 1 张" : "";
   renderTileGroup(els.videoAspectGroup, "videoAspectRatio", videoAspectOptionsForModel(), effectiveVideoAspectRatio());
-  const videoAspectRow = els.videoAspectGroup.closest(".setting-row");
-  const videoResolutionRow = els.videoResolutionGroup.closest(".setting-row");
-  const videoCountRow = els.videoCountGroup.closest(".setting-row");
-  const videoStyleRow = els.videoStyleGroup.closest(".setting-row");
-  const videoAudioRow = els.videoAudioGroup.closest(".setting-row");
+  const videoAspectRow = els.videoAspectGroup?.closest(".setting-row");
+  const videoResolutionRow = els.videoResolutionGroup?.closest(".setting-row");
+  const videoCountRow = els.videoCountGroup?.closest(".setting-row");
+  const videoStyleRow = els.videoStyleGroup?.closest(".setting-row");
+  const videoAudioRow = els.videoAudioGroup?.closest(".setting-row");
   const usesOfficialGrokRequest = isGrokVideoModel(state.settings.videoModel);
   const videoAspectLabel = videoAspectRow?.querySelector(":scope > span");
   if (videoAspectLabel) videoAspectLabel.textContent = usesPixelSize ? "尺寸" : "视频比例";
@@ -2238,14 +2238,17 @@ function renderOutputOptions() {
   if (videoStyleRow) videoStyleRow.hidden = isV2;
   for (const [key, labels] of Object.entries(MUSE_V2_OPTIONS)) {
     const group = els[`${key}Group`];
-    group.closest(".setting-row").hidden = !isV2;
+    if (!group) continue;
+    const row = group.closest(".setting-row");
+    if (row) row.hidden = !isV2;
     if (isV2) {
       const options = Object.entries(labels).map(([value, label]) => ({ value, label, disabledReason: museV2DisabledReason(key, value) }));
       renderOptionGroup(group, key, options, state.settings[key]);
     }
   }
-  els.museV2Extra.closest(".setting-row").hidden = !isV2;
-  if (isV2) els.museV2Extra.value = state.settings.museV2Extra;
+  const extraRow = els.museV2Extra?.closest(".setting-row");
+  if (extraRow) extraRow.hidden = !isV2;
+  if (isV2 && els.museV2Extra) els.museV2Extra.value = state.settings.museV2Extra;
   if (videoAudioRow) videoAudioRow.hidden = videoAudioRowHidden(state.settings.videoModel);
   if (isMuse) {
     renderOptionGroup(els.videoCameraMotionGroup, "videoCameraMotion", MUSE_CAMERA_MOTION_OPTIONS, museCameraMotion());
@@ -2259,7 +2262,7 @@ function renderOutputOptions() {
     disabled: isVeoModel(state.settings.videoModel),
     disabledReason: isVeo2Model(state.settings.videoModel) ? "Veo 2 仅生成静音视频" : "Veo 3 系列始终生成音频",
   });
-  els.videoAudioGroup.title = isVeo2Model(state.settings.videoModel)
+  if (els.videoAudioGroup) els.videoAudioGroup.title = isVeo2Model(state.settings.videoModel)
     ? "Veo 2 仅生成静音视频"
     : isVeoModel(state.settings.videoModel) ? "Veo 3 系列始终生成音频" : "";
   updateMoreSettingsIndicator();
@@ -2357,6 +2360,7 @@ function imageSizeRatioMismatchHint() {
 // `disabledReason`. Unavailable options are greyed out but stay clickable so
 // the click can explain why (toast) instead of being silently ignored.
 function renderOptionGroup(container, key, options, currentValue, config = {}) {
+  if (!container) return;
   container.innerHTML = options
     .map((option) => {
       const active = String(option.value) === String(currentValue) ? " active" : "";
@@ -2396,6 +2400,7 @@ function ratioGlyphForValue(value) {
 }
 
 function renderTileGroup(container, key, options, currentValue) {
+  if (!container) return;
   container.innerHTML = options
     .map((option) => {
       const active = String(option.value) === String(currentValue) ? " active" : "";
@@ -2425,6 +2430,7 @@ function durationTickIndexes(count, maxLabels = 6) {
 }
 
 function renderDurationSlider(container, key, options, currentValue) {
+  if (!container) return;
   const currentIndex = Math.max(0, options.findIndex((option) => String(option.value) === String(currentValue)));
   const current = options[currentIndex] || { value: currentValue, label: currentValue };
   const span = Math.max(1, options.length - 1);
