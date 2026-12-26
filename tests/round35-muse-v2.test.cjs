@@ -222,6 +222,6 @@ test("r35 panel controls, multi-audio picker and asset versions", () => {
     assert.ok(html.includes(`id="${id}"`));
   }
   assert.match(html, /id="audioReferenceFile"[^>]*\.mp3,\.wav,\.m4a[^>]*multiple/);
-  assert.match(html, /styles\.css\?v=20261225-r38/);
-  assert.match(html, /app\.js\?v=20261225-r38/);
+  assert.match(html, /styles\.css\?v=20261226-r39/);
+  assert.match(html, /app\.js\?v=20261226-r39/);
 });
