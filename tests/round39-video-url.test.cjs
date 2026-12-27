@@ -65,7 +65,8 @@ test("r39 inline media is not duplicated in persistent candidates", async () => 
   }
 });
 
-test("r39 card and viewer advance together, save the current source and stop at the last route", async () => {
+test("r39 card and viewer advance together, save the current source and stop at the last route", async (context) => {
+  context.mock.method(global, "fetch", async () => new Response(null, { status: 404 }));
   for (const key of ["viewerTitle", "viewerDownload", "viewerVideo", "viewerImage", "viewerZoomLabel", "mediaViewer"]) {
     els[key] = element(key);
   }
@@ -84,34 +85,35 @@ test("r39 card and viewer advance together, save the current source and stop at 
   await video.emit("error");
   await els.viewerVideo.emit("error");
   assert.deepEqual(task.media, [muse]);
-  assert.deepEqual(saved.visualTasks[0].mediaCandidates, [direct, file, muse]);
+  assert.deepEqual(saved.visualTasks[0].mediaCandidates, [direct, file, `${baseUrl}/v1/videos/job/content`, muse]);
 });
 
-test("r39 legacy multi-media tasks keep fallback routes", async () => {
+test("r39 legacy multi-media tasks keep fallback routes", async (context) => {
+  context.mock.method(global, "fetch", async () => new Response(null, { status: 404 }));
   const task = completed([muse, file]);
   const [video] = renderVideo(file, task).children;
   await video.emit("error");
   assert.equal(video.src, muse);
   assert.deepEqual(task.media, [muse]);
-  assert.deepEqual(task.mediaCandidates, [file, muse]);
+  assert.deepEqual(task.mediaCandidates, [file, `${baseUrl}/v1/videos/job/content`, muse]);
 });
 
-test("r39 done Muse tasks are upgraded once and only on the original gateway", async (context) => {
+test("r40 done Muse tasks are upgraded once per remote task", async (context) => {
   const fetch = context.mock.method(global, "fetch", async () => Response.json({ result: { video_url: direct } }));
   const task = completed();
   await refreshVideoTaskOnce({ ...task, apiBaseUrl: "https://other.example.org" });
   await refreshVideoTaskOnce(completed([]));
   await refreshVideoTaskOnce(completed([file]));
   await Promise.all([refreshVideoTaskOnce(task), refreshVideoTaskOnce(task)]);
-  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.callCount(), 3);
   assert.deepEqual(task.media, [direct]);
-  assert.deepEqual(task.mediaCandidates, [direct, muse]);
+  assert.deepEqual(task.mediaCandidates, [direct, `${baseUrl}/v1/videos/job/content`, muse]);
   assert.equal(task.status, "done");
 });
 
 test("r39 unsuccessful rechecks leave completed tasks intact without retrying", async (context) => {
   const responses = [new Response("missing", { status: 404 }), Response.json({ status: "failed" }),
-    Response.json({ status: "completed" }), new Response("invalid")];
+    Response.json({ status: "pending" }), new Response("invalid")];
   const fetch = context.mock.method(global, "fetch", async () => {
     if (!responses.length) throw new Error("offline");
     return responses.shift();

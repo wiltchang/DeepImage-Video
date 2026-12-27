@@ -47,8 +47,8 @@ test("r37 follows new tasks only near the top and resets on session change", () 
   assert.equal(visualCanvas.scrollTop, 50);
 });
 
-test("r39 active asset versions", () => {
+test("r40 active asset versions", () => {
   const html = fs.readFileSync("index.html", "utf8");
-  assert.match(html, /href="\.\/styles\.css\?v=20261226-r39"/);
-  assert.match(html, /src="\.\/app\.js\?v=20261226-r39"/);
+  assert.match(html, /href="\.\/styles\.css\?v=20261227-r40"/);
+  assert.match(html, /src="\.\/app\.js\?v=20261227-r40"/);
 });

@@ -475,6 +475,7 @@ let settingsFormSnapshot = "";
 let activeSettingsTab = "api";
 const activeVideoPolls = new Set();
 const recheckedMuseTasks = new WeakSet();
+const exhaustedMuseTasks = new WeakSet();
 const desiredMediaCacheWrites = new Map();
 const activeMediaCacheWrites = new Set();
 const mediaCacheWritePromises = new Map();
@@ -1379,7 +1380,7 @@ async function restoreCachedVisualMedia() {
         })
       );
       task.media = restored.filter(Boolean);
-      if (task.type === "video" && task.media.some((source) => isAuthenticatedVideoProxyUrl(source))) {
+      if (task.type === "video" && task.media.some((source) => isAuthenticatedVideoProxyUrl(source, task))) {
         try {
           task.media = await materializeVideoUrls(task.media, task);
         } catch (error) {
@@ -5701,25 +5702,40 @@ function fetchVideoStatus(task) {
   return fetchVideoTaskResource(apiUrlForBase(task.apiBaseUrl || state.settings.baseUrl, endpoint), task);
 }
 
-async function recheckMuseVideoTask(task) {
-  if (task.type !== "video" || task.status !== "done" || !task.jobId || !task.media?.some(isMuseFileUrl)) return;
-  if (task.apiBaseUrl && !isSameApiGateway(task.apiBaseUrl, state.settings.baseUrl)) return;
-  if (recheckedMuseTasks.has(task)) return;
-  recheckedMuseTasks.add(task);
-  try {
-    const response = await fetchVideoStatus(task);
-    if (!response.ok) return;
-    const data = await parseApiJsonResponse(response, "视频任务查询接口");
-    if (/^(failed|failure|error|cancelled|canceled|rejected)$/i.test(extractTaskStatus(data))) return;
-    const candidates = videoResultCandidatesForTask(data, task);
-    if (!candidates.length || isMuseFileUrl(candidates[0])) return;
-    const fallback = [...(task.mediaCandidates || []), ...task.media].filter(isMuseFileUrl);
-    await selectVideoResult(task, unique([...candidates, ...fallback]), candidates.filter((url) => !isMuseFileUrl(url)));
-  } catch {
-    return;
+async function recheckMuseVideoTask(task, force = false) {
+  if (task.type !== "video" || task.status !== "done" || !isMuseVideoJob(task)) return;
+  const remote = task.media?.some((url) => !isInlineMedia(url) && !isMediaCacheReference(url));
+  if (!force && !remote && !task.mediaCandidates?.some(isMuseFileUrl)) return;
+  const checked = force ? exhaustedMuseTasks : recheckedMuseTasks;
+  if (checked.has(task)) return;
+  checked.add(task);
+  const originalMedia = task.media;
+  const bases = unique([task.apiBaseUrl, state.settings.baseUrl]);
+  for (const apiBaseUrl of bases) {
+    try {
+      const query = { ...task, apiBaseUrl };
+      const response = await fetchVideoStatus(query);
+      if (!response.ok) continue;
+      const data = await parseApiJsonResponse(response, "视频任务查询接口");
+      if (/^(failed|failure|error|cancelled|canceled|rejected)$/i.test(extractTaskStatus(data))) continue;
+      const candidates = videoResultCandidatesForTask(data, query);
+      if (!candidates.length) continue;
+      if (task.media !== originalMedia) return;
+      const fallback = [...(task.mediaCandidates || []), ...(task.media || [])].filter(isMuseFileUrl);
+      await selectVideoResult(query, unique([...candidates, ...fallback]), candidates.filter((url) => !isMuseFileUrl(url)));
+      if (task.media !== originalMedia) return;
+      task.apiBaseUrl = apiBaseUrl;
+      task.media = query.media;
+      task.mediaCandidates = query.mediaCandidates;
+      task.mediaCacheKeys = query.mediaCacheKeys;
+      task.mediaSourceUrls = query.mediaSourceUrls;
+    } catch {
+      continue;
+    }
+    saveState();
+    if (els.imageGrid) renderImages();
+    return true;
   }
-  saveState();
-  if (els.imageGrid) renderImages();
 }
 
 async function refreshVideoTaskOnce(task) {
@@ -5833,7 +5849,7 @@ function videoStatusEndpointForTask(task) {
   }
   if (task?.provider === "xai" && defaultLike) return "/v1/videos/{id}";
   if (task?.provider === "sora" && defaultLike) return "/v1/videos/{id}";
-  if ((task?.provider === "muse") && defaultLike) return "/v1/videos/{id}";
+  if ((task?.provider === "muse" || isMuseVideoModel(task?.model)) && defaultLike) return "/v1/videos/{id}";
   if (task?.provider === "seedance" && task.requestEndpoint === "/api/v3/contents/generations/tasks" && defaultLike) {
     return "/api/v3/contents/generations/tasks/{id}";
   }
@@ -5897,7 +5913,7 @@ function apiGatewayLabel(value) {
 }
 
 function resumeVideoPolling() {
-  state.visualTasks.forEach(recheckMuseVideoTask);
+  state.visualTasks.forEach((task) => recheckMuseVideoTask(task));
   state.visualTasks
     .filter((task) => task.type === "video" && task.jobId && ["running", "submitted"].includes(task.status))
     .forEach((task) => pollVideoTask(task.id, { attempts: VIDEO_TASK_POLL_ATTEMPTS }));
@@ -6139,25 +6155,38 @@ function clearViewerFallback() {
 
 function videoFallback(task, src, video) {
   const legacy = task.media.length > 1 ? sortedVideoUrls(task.media) : [];
-  const candidates = unique([...(task.mediaCandidates || []), ...legacy]);
+  let candidates = unique([...(task.mediaCandidates || []), ...legacy]);
   const current = isInlineMedia(src) ? task.mediaSourceUrls?.[0] || src : src;
-  let next = candidates.indexOf(current) + 1;
+  const museJob = isMuseVideoJob(task);
+  if (museJob) {
+    if (!isInlineMedia(src) && !isMediaCacheReference(src)) candidates.push(src);
+    candidates = museVideoCandidates(task, candidates);
+  }
+  let remaining = candidates.slice(candidates.indexOf(current) + 1);
+  if (museJob && isMuseFileUrl(src)) remaining = candidates.filter((url) => url !== src);
+  if (museJob && src === museVideoContentUrl(task)) remaining.unshift(src);
   let switching = false;
   const advance = async () => {
-    if (switching || next >= candidates.length || !task.media.includes(src)) return;
+    if (switching || !task.media.includes(src)) return;
     switching = true;
     try {
-      const selected = await selectVideoResult(task, candidates, candidates.slice(next));
+      const selected = await selectVideoResult(task, candidates, remaining).catch(() => null);
+      if (selected) {
+        remaining = remaining.slice(remaining.indexOf(selected) + 1);
+        saveState();
+      } else {
+        remaining = [];
+        if (!await recheckMuseVideoTask(task, true)) return;
+        candidates = task.mediaCandidates;
+        const refreshed = task.mediaSourceUrls?.[0] || task.media[0];
+        remaining = candidates.slice(candidates.indexOf(refreshed) + 1);
+      }
       src = task.media[0];
-      next = candidates.indexOf(selected) + 1;
       if (video) video.src = src;
       if (viewerFallback === advance) {
         els.viewerVideo.src = src;
         els.viewerDownload.href = src;
       }
-      saveState();
-    } catch {
-      next = candidates.length;
     } finally {
       switching = false;
     }
@@ -7637,6 +7666,7 @@ function collectVideoCandidates(data) {
   const visit = (value, key = "") => {
     if (value === null || value === undefined) return;
     const lowerKey = String(key).toLowerCase();
+    if (/^share_?url$/.test(lowerKey)) return;
     if (/(?:^|_)(?:thumbnail|poster|cover)(?:$|_)/.test(lowerKey)) return;
     if (typeof value === "string") {
       const text = value.trim();
@@ -7746,11 +7776,25 @@ function videoResultUrlsForTask(data, task) {
   return videoResultCandidatesForTask(data, task).slice(0, 1);
 }
 
+function isMuseVideoJob(task) {
+  return !!task?.jobId && (task.provider === "muse" || isMuseVideoModel(task.model));
+}
+
+function museVideoContentUrl(task) {
+  return apiUrlForBase(task.apiBaseUrl || state.settings.baseUrl, `/v1/videos/${encodeVideoTaskId(task.jobId, task)}/content`);
+}
+
+function museVideoCandidates(task, urls) {
+  const routes = unique(urls).filter((url) => !/\/v1\/videos\/[^/?#]+\/content\/?(?:[?#]|$)/i.test(url));
+  return [...routes.filter((url) => !isMuseFileUrl(url)), museVideoContentUrl(task), ...routes.filter(isMuseFileUrl)];
+}
+
 function videoResultCandidatesForTask(data, task) {
   const media = collectVideoCandidates(data);
-  if (media.length) return media;
   const status = String(extractTaskStatus(data) || "").toLowerCase();
   const completed = ["succeeded", "success", "completed", "complete", "finished", "done"].includes(status);
+  if (isMuseVideoJob(task) && (media.length || completed)) return museVideoCandidates(task, media);
+  if (media.length) return media;
   const supportsContentDownload = task?.provider === "xai"
     || (task?.provider === "veo" && task?.requestEndpoint === "/v1/videos");
   if (!completed || !supportsContentDownload || !task?.jobId) return [];
@@ -7761,7 +7805,7 @@ function videoResultCandidatesForTask(data, task) {
 async function selectVideoResult(task, candidates, remaining = candidates) {
   for (const source of remaining) {
     try {
-      if (isAuthenticatedVideoProxyUrl(source)) {
+      if (isAuthenticatedVideoProxyUrl(source, task)) {
         task.media = await materializeVideoUrls([source], task);
       } else {
         task.media = [source];
@@ -7778,7 +7822,7 @@ async function selectVideoResult(task, candidates, remaining = candidates) {
 
 async function materializeVideoUrls(urls, task) {
   return Promise.all((urls || []).map(async (source, index) => {
-    if (!isAuthenticatedVideoProxyUrl(source)) return source;
+    if (!isAuthenticatedVideoProxyUrl(source, task)) return source;
     const response = await fetchVideoTaskResource(apiUrl(source), task);
     if (!response.ok) throw new Error(`视频结果下载失败：${await responseError(response)}`);
     const contentType = String(response.headers.get("content-type") || "").toLowerCase();
@@ -7811,7 +7855,8 @@ async function materializeVideoUrls(urls, task) {
   }));
 }
 
-function isAuthenticatedVideoProxyUrl(value) {
+function isAuthenticatedVideoProxyUrl(value, task) {
+  if (isMuseVideoJob(task) && value === museVideoContentUrl(task)) return true;
   if (isLinkMeshProxyPath(value)) {
     return /^\/__linkmesh(?:-api|-www)?\/v1\/videos\/[^/]+\/content\/?$/i.test(String(value));
   }

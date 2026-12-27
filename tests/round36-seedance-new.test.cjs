@@ -29,10 +29,10 @@ function body() {
   return JSON.parse(request.body);
 }
 
-test("r39 active asset versions", () => {
+test("r40 active asset versions", () => {
   const html = fs.readFileSync("index.html", "utf8");
-  assert.match(html, /\shref="\.\/styles\.css\?v=20261226-r39"/);
-  assert.match(html, /\ssrc="\.\/app\.js\?v=20261226-r39"/);
+  assert.match(html, /\shref="\.\/styles\.css\?v=20261227-r40"/);
+  assert.match(html, /\ssrc="\.\/app\.js\?v=20261227-r40"/);
 });
 
 for (const [model, label, resolutions] of models) {
